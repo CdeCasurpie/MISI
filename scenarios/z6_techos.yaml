@@ -1,0 +1,10 @@
+name: Saltar entre techos (hueco 0.4, hueco 0.8 con +0.5 m, hueco 1.5 con -0.5 m)
+spawn: Z6_techos
+duration: 14.0
+segments:
+  - {t0: 0.3, t1: 13.5, heading_deg: 0, mode: walk}
+events:
+  - {t: 3.0, jump: true}
+  - {t: 7.0, jump: true}
+  - {t: 11.0, jump: true}
+expect: {no_falls: true, jumps_ok: 3, min_z: 6.3, final_y_min: 0.95}

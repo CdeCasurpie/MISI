@@ -1,0 +1,6 @@
+name: Túnel bajo (0.22 m) – debe agacharse y pasar
+spawn: Z1_tunel
+duration: 9.0
+segments:
+  - {t0: 0.3, t1: 8.5, heading_deg: 0, mode: walk}
+expect: {no_falls: true, max_penetration_mm: 1.0, min_z: 2.6}

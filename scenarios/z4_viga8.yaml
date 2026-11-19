@@ -1,0 +1,6 @@
+name: Viga de 8 cm a 40 cm de altura
+spawn: Z4_viga8
+duration: 10.0
+segments:
+  - {t0: 0.3, t1: 9.5, heading_deg: 0, mode: walk}
+expect: {no_falls: true, min_z: 2.6}

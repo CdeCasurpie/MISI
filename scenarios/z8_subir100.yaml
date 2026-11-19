@@ -1,0 +1,8 @@
+name: Subir de un salto a un bloque de 100 cm
+spawn: Z8_subir100
+duration: 6.0
+segments:
+  - {t0: 0.3, t1: 2.2, heading_deg: 0, mode: walk}
+events:
+  - {t: 2.6, jump: true}
+expect: {no_falls: true, jumps_ok: 1, final_y_min: 0.95}

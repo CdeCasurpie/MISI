@@ -1,0 +1,6 @@
+name: Pasar por encima de una caja de 8 cm y un tubo de 5 cm
+spawn: Z7_obstaculos
+duration: 9.0
+segments:
+  - {t0: 0.3, t1: 8.5, heading_deg: 0, mode: walk}
+expect: {no_falls: true, min_z: 2.4}

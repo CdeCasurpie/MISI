@@ -1,0 +1,8 @@
+name: Caminar hacia un precipicio de 1.5 m y empujar contra el borde; luego saltar abajo
+spawn: Z5_borde
+duration: 9.0
+segments:
+  - {t0: 0.3, t1: 5.5, heading_deg: 0, mode: walk}
+events:
+  - {t: 5.0, jump: true}
+expect: {no_falls: true, state_at: [[4.0, edge_inspect]], final_y_max: 0.05, jumps_ok: 1}

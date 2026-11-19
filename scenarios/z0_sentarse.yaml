@@ -1,0 +1,9 @@
+name: Sentarse y levantarse
+spawn: Z0_libre
+duration: 6.0
+segments:
+  - {t0: 0.3, t1: 1.2, heading_deg: 0, mode: walk}
+  - {t0: 4.5, t1: 5.8, heading_deg: 0, mode: walk}
+events:
+  - {t: 1.8, sit: true}
+expect: {no_falls: true, state_at: [[3.5, sit]]}

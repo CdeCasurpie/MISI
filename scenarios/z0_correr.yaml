@@ -1,0 +1,8 @@
+name: Caminar → trotar → galopar → frenar
+spawn: Z0_libre
+duration: 7.0
+segments:
+  - {t0: 0.3, t1: 1.5, heading_deg: 0, mode: walk}
+  - {t0: 1.5, t1: 4.0, heading_deg: 0, mode: run}
+  - {t0: 4.0, t1: 4.5, heading_deg: 30, mode: run}
+expect: {no_falls: true}

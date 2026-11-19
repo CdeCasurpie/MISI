@@ -1,0 +1,6 @@
+name: Correr hacia el borde (debe frenar a tiempo)
+spawn: Z5_borde
+duration: 5.0
+segments:
+  - {t0: 0.3, t1: 4.5, heading_deg: 0, mode: run}
+expect: {no_falls: true, final_y_min: 1.45}

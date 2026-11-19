@@ -1,0 +1,7 @@
+name: Llegar al borde en diagonal y girar a lo largo
+spawn: Z5_borde_diagonal
+duration: 8.0
+segments:
+  - {t0: 0.3, t1: 4.0, heading_deg: 35, mode: walk}
+  - {t0: 4.0, t1: 7.5, heading_deg: 100, mode: walk}
+expect: {no_falls: true, final_y_min: 1.45}

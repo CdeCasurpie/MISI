@@ -1,0 +1,7 @@
+name: Choque frontal con pared, luego girar y caminar pegado a ella
+spawn: Z1_pared
+duration: 9.0
+segments:
+  - {t0: 0.3, t1: 4.5, heading_deg: 0, mode: walk}
+  - {t0: 4.5, t1: 8.5, heading_deg: 70, mode: walk}
+expect: {no_falls: true, max_penetration_mm: 1.0, max_z: 1.52}

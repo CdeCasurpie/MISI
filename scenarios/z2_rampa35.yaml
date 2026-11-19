@@ -1,0 +1,6 @@
+name: Rampa 35 grados
+spawn: Z2_rampa35
+duration: 9.0
+segments:
+  - {t0: 0.3, t1: 8.5, heading_deg: 0, mode: walk}
+expect: {no_falls: true, max_penetration_mm: 1.0}
