@@ -15,16 +15,16 @@ class Params:
     dt: float = 1.0 / 120.0
     # velocidades de intención (m/s)
     speed_sneak: float = 0.22
-    speed_walk: float = 0.45
-    speed_run: float = 2.2
+    speed_walk: float = 0.6
+    speed_run: float = 3.2
     accel: float = 2.0
-    accel_run: float = 4.5
+    accel_run: float = 3.5
     brake: float = 4.0
     yaw_rate_max: float = 3.2         # rad/s (en el sitio, con pasos)
     yaw_rate_run: float = 2.2
     yaw_accel: float = 14.0
     # cuerpo
-    stand_factor: float = 0.88        # altura de anclas = reposo * factor (el reposo es casi pata recta)
+    stand_factor: float = 0.85        # altura de anclas = reposo * factor (el reposo es casi pata recta)
     height_smooth: float = 0.07
     ground_snap_smooth: float = 0.05
     max_step_up: float = 0.11         # escalón caminable (más alto → chocan esferas, salto)
@@ -32,19 +32,19 @@ class Params:
     edge_margin: float = 0.012        # m entre la almohadilla delantera y el borde al detenerse
     # marcha
     froude_trot: tuple = (0.35, 0.55)
-    froude_gallop: tuple = (1.4, 2.0)
+    froude_gallop: tuple = (1.0, 1.5)
     offsets_walk: tuple = (0.0, 0.25, 0.5, 0.75)    # orden: HL, FL, HR, FR
     offsets_trot: tuple = (0.0, 0.5, 0.5, 0.0)
     offsets_gallop: tuple = (0.0, 0.55, 0.12, 0.67)
-    duty_walk: float = 0.66
+    duty_walk: float = 0.62
     duty_trot: float = 0.45
-    duty_gallop: float = 0.32
+    duty_gallop: float = 0.22
     freq_base: float = 0.95           # Hz a v→0
     freq_gain: float = 0.75           # Hz por m/s
     freq_max: float = 3.6
     swing_height_walk: float = 0.022
-    swing_height_trot: float = 0.035
-    swing_height_gallop: float = 0.05
+    swing_height_trot: float = 0.05
+    swing_height_gallop: float = 0.075
     retarget_until: float = 0.7
     comfort_threshold: float = 0.045  # m de error para paso de reajuste
     comfort_yaw_threshold: float = 0.30
@@ -59,7 +59,7 @@ class Params:
     jump_max_dist: float = 2.1
     jump_v_max: float = 6.0
     jump_prep_time: float = 0.35
-    land_time: float = 0.35
+    land_time: float = 0.25
     # columna / cola / cabeza
     spine_max_stretch: float = 0.985
     tail_stiffness: float = 26.0

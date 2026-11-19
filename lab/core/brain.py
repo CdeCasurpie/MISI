@@ -41,6 +41,11 @@ class Brain:
         self.tail_raise = 1.0
         self.arch = -1.0
         self.edge_dist = None
+        self.ready_plan = None          # plan de salto precalculado (se piensa ANTES de pulsar)
+        self.ready_pos = None
+        self.ready_age = 9.0
+        self._replan = 0.0
+        self.anticipating = False
         self.jumps_requested = 0
         self.jumps_ok = 0
 
@@ -57,16 +62,14 @@ class Brain:
 
         # --------------------------------------------------- estados aéreos
         if self.state in (JUMP_PREP,):
+            # carga muy breve (el plan ya estaba pensado): agacharse un instante y despegar
             self.timer -= dt
             self.speed_des, self.heading_des = 0.0, None
-            self.crouch = 0.70
-            self.arch = 1.0
+            self.crouch = 0.74
+            self.arch = 0.6
             self.focus = 1.0
-            self.tail_raise = 0.35
-            if self.plan is not None:
-                tgt = self.plan.end - body.pos
-                self.look_yaw = math.atan2(tgt[0], tgt[2])
-                self.look_pitch = -math.atan2(self.plan.dy, max(0.2, math.hypot(tgt[0], tgt[2]))) * 0.8
+            self.tail_raise = 0.4
+            self._look_at(cat, self.plan.end)
             if self.timer <= 0:
                 self.takeoff = self.plan
                 self.state = AIR
@@ -77,11 +80,17 @@ class Brain:
                 self.state = FALL
             self.timer += dt
             self.crouch = 1.0
-            self.arch = -0.2 if self.timer < 0.15 else -1.0
+            jp = body.jump
+            # ascenso: lomo algo flexionado; descenso: se estira hacia el destino
+            desc_ = jp is not None and body.vel[1] < 0
+            self.arch = -1.0 if desc_ else 0.2
             self.focus = 1.0
-            self.tail_raise = 0.9
-            self.look_pitch = 0.25
+            self.tail_raise = 0.75
             self.speed_des = 0.0
+            if jp is not None:
+                self._look_at(cat, jp.end)     # los ojos fijos en el punto de aterrizaje
+            else:
+                self.look_pitch = 0.4
             return
         if self.state == LAND:
             self.timer -= dt
@@ -91,7 +100,9 @@ class Brain:
             self.arch = -1.0
             self.focus = 0.5
             self.look_pitch = 0.1
-            self.speed_des = 0.0
+            # tras absorber el impacto ya puede seguir caminando
+            self.speed_des = want_speed if k < 0.5 else 0.0
+            self.heading_des = want_heading if k < 0.5 else None
             if self.timer <= 0:
                 self.state = IDLE
             return
@@ -106,19 +117,33 @@ class Brain:
             self.sitting = False
         self.sit_w = mx.clamp(self.sit_w + (dt / 0.7 if self.sitting else -dt / 0.45), 0.0, 1.0)
 
-        # --------------------------------------------------- salto
+        # --------------------------------------------------- salto (pensado de antemano)
+        self.ready_age += dt
+        self._replan -= dt
+        near_edge = self.edge_dist is not None
+        blocked_now = want_speed > 0 and body.speed < 0.06
+        if self._replan <= 0 and body.grounded and self.sit_w < 0.2 and (near_edge or blocked_now):
+            self._replan = 0.25
+            self.ready_plan = plan_jump(cat.world, body, cat.desc, p, heading=body.yaw, quick=True)
+            self.ready_pos = body.pos.copy()
+            self.ready_age = 0.0
+        fresh = (self.ready_plan is not None and self.ready_age < 0.3
+                 and np.linalg.norm(body.pos - self.ready_pos) < 0.05)
+        blocked = want_speed > 0 and body.speed < 0.06
+        self.anticipating = fresh and (near_edge or blocked)
         if inp.jump and self.sit_w < 0.2:
             self.jumps_requested += 1
-            heading = want_heading if want_heading is not None and abs(mx.wrap(want_heading - body.yaw)) < 0.6 else body.yaw
-            plan = plan_jump(cat.world, body, cat.desc, p, heading=body.yaw)
+            plan = self.ready_plan if fresh else plan_jump(cat.world, body, cat.desc, p, heading=body.yaw)
             if plan is not None:
                 self.plan = plan
                 self.state = JUMP_PREP
-                self.timer = p.jump_prep_time + 0.12 * abs(plan.dy) + 0.05 * plan.T
+                back = float(np.linalg.norm((plan.start - body.pos)[[0, 2]]))
+                # ya agachado y mirando el destino → casi inmediato
+                self.timer = (0.035 if self.anticipating else 0.08) + back / 1.2
                 self.speed_des = 0.0
+                self.ready_plan = None
                 return
             self.refused = 0.6
-
         # --------------------------------------------------- locomoción normal
         self.speed_des = 0.0 if self.sit_w > 0.25 else want_speed
         self.heading_des = want_heading if self.sit_w <= 0.25 else None
@@ -144,8 +169,21 @@ class Brain:
             self.state = LOCOMOTE
         else:
             self.state = IDLE
+        if self.anticipating:
+            # pre-carga: mirada en el aterrizaje posible; cerca de un borde además se agacha un poco
+            if near_edge:
+                self.crouch = min(self.crouch, 0.9)
+            self.focus = 0.9
+            self.tail_raise = 0.55
+            self._look_at(cat, self.ready_plan.end)
         if self.refused > 0:
             self.look_pitch = 0.35
+
+    def _look_at(self, cat, point):
+        h = cat.pose.thorax.pos + mx.UP * 0.03
+        d = point + mx.UP * 0.03 - h
+        self.look_yaw = math.atan2(d[0], d[2])
+        self.look_pitch = mx.clamp(math.atan2(-d[1], max(0.05, math.hypot(d[0], d[2]))), -0.7, 1.1)
 
     def on_land(self, impact):
         self.state = LAND

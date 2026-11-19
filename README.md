@@ -14,7 +14,7 @@ saltos balísticos, sentarse y vida secundaria (cabeza que anticipa y cola con i
 ```bash
 cd ~/Escritorio/UTEC/PFC1_Lima/cat_locomotion_lab
 .venv/bin/python -m lab.viewer                  # visor interactivo
-.venv/bin/python -m tools.run_scenarios         # 19 escenarios con expectativas → out/metrics.csv
+.venv/bin/python -m tools.run_scenarios         # 20 escenarios con expectativas → out/metrics.csv
 .venv/bin/python -m tools.ab_compare            # A/B contra la réplica de main.gd → out/ab_report.md
 .venv/bin/python -m pytest                      # tests
 .venv/bin/python -m tools.render_snapshots scenarios/z5_borde.yaml --times 4 5.4 5.8   # instantáneas PNG
@@ -69,7 +69,7 @@ tests/         pytest
 
 ## Resultados actuales
 
-**Batería de escenarios: 19/19 OK.** Ninguno tiene penetraciones en geometría, caídas no pedidas,
+**Batería de escenarios: 20/20 OK.** Ninguno tiene penetraciones en geometría, caídas no pedidas,
 violaciones de alcance de la IK ni deslizamiento visual de patas.
 
 | Zona | Qué se verifica |
@@ -85,6 +85,32 @@ violaciones de alcance de la IK ni deslizamiento visual de patas.
 | Obstáculos | pasa por encima de una caja de 8 cm y un tubo de 5 cm |
 | Saltos verticales | sube de un salto a bloques de 0.5 y 1.0 m (se carga hacia atrás antes de despegar) |
 
+**Cómo es el salto:**
+
+- **Se piensa de antemano.** Al asomarse a un borde o quedar bloqueado, el gato precalcula el salto cada 0.25 s, se agacha un poco y fija la mirada en el aterrizaje. En el visor, con F3 se ve el arco tenue.
+- **Al pulsar Espacio despega en 35–80 ms.** Las traseras empujan plantadas hasta extenderse.
+- **Trayectoria según el tipo.** Bajar es casi horizontal, sin subir; entre techos es un arco bajo; para subir pasa justo por encima del borde. El planificador elige el aterrizaje que minimiza la elevación innecesaria.
+- **En el aire:**
+  - El cuerpo se alinea con la tangente de la trayectoria.
+  - La cabeza mira el punto de aterrizaje.
+  - Las delanteras se recogen y luego se estiran siguiendo la trayectoria.
+  - Las traseras se arrastran y se recogen hacia su punto de aterrizaje.
+
+**Velocidades:** al paso 0.6 m/s, con zancadas de ~0.30 m a 2 Hz. Al correr 3.2 m/s, con zancadas de ~0.9 m y ~22 % del galope en el aire.
+
+**Torso vivo:**
+- Cada cintura rola hacia la pata que vuela y el peso se carga hacia las apoyadas.
+- La escápula acompaña a la pata delantera.
+- En el swing la pata se estira más allá del apoyo antes de plantarse.
+- El cuello sigue la inclinación y el sube-baja del torso con inercia.
+- Al girar, el pecho entra primero en la curva y la columna se curva.
+
+**Paredes:** el gato frena antes de chocar y, si va en diagonal, camina a lo largo de la pared. A alta velocidad las curvas son abiertas (aceleración lateral ≤ ~3 m/s²).
+
+**Al caminar**, la cintura sube y baja 1–1.5 cm con cada paso y el cuello cabecea sutilmente. **Al correr**, la zancada es más abierta, los pasos más altos y la columna se flexiona y extiende al galopar.
+
+**Rendimiento:** la simulación cuesta ~0.45 s por segundo simulado, gracias a la broadphase, los rayos en lote y la cinemática directa vectorizada. El visor va a 60 FPS, porque el mundo es una sola malla estática y el dibujo usa llamadas directas a raylib. La cámara sigue al gato con un resorte independiente de los FPS.
+
 **Comparación A/B contra el original** (detalle en `out/ab_report.md`):
 
 | Métrica | Original | Nuevo |
@@ -96,8 +122,8 @@ violaciones de alcance de la IK ni deslizamiento visual de patas.
 
 ## Limitaciones conocidas y próximos pasos
 
-- **El despegue es instantáneo.** La velocidad del salto pasa de 0 a v₀ en un tick, lo que provoca un pico de jerk. Falta una fase de extensión de las traseras (~80 ms).
+- **El despegue sigue siendo un impulso.** La velocidad del cuerpo pasa a v₀ en un tick; el empuje de las traseras es visual (patas plantadas que se extienden).
 - **No hay interpolación de render.** La simulación corre a 120 Hz y se dibuja el último estado.
 - **El mundo es solo de cajas.** Falta una implementación de `WorldQuery` sobre malla (trimesh) para probar un trozo de Barranco.
 - **No está implementado el horneado a glTF (M6 del plan).** Es necesario para ver los clips en Blender, Godot o Unreal.
-- **Falta calibración biomecánica.** Ángulos y cadencias aún no se comparan con video de un gato real. Al paso, la cadencia queda en ~2.5 Hz porque el alcance de la pata delantera limita la zanca.
+- **Falta calibración biomecánica.** Ángulos y cadencias aún no se comparan con video de un gato real.

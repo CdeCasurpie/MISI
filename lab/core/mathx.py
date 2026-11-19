@@ -19,11 +19,11 @@ def v3(x=0.0, y=0.0, z=0.0) -> np.ndarray:
 
 
 def norm(v) -> float:
-    return float(np.linalg.norm(v))
+    return math.sqrt(float(v[0]) ** 2 + float(v[1]) ** 2 + float(v[2]) ** 2)
 
 
 def normalize(v, fallback=None):
-    n = np.linalg.norm(v)
+    n = math.sqrt(float(v[0]) ** 2 + float(v[1]) ** 2 + float(v[2]) ** 2)
     if n < 1e-9:
         return np.array(fallback if fallback is not None else (0.0, 0.0, 1.0), dtype=float)
     return v / n
@@ -108,15 +108,22 @@ def axis_angle(axis, angle) -> np.ndarray:
 
 
 def basis(d, s) -> np.ndarray:
-    """Base ortonormal [d, s⊥, d×s⊥] (columnas)."""
-    d = normalize(d)
-    s = s - d * float(np.dot(s, d))
-    if np.linalg.norm(s) < 1e-6:
-        alt = np.array([0.0, 1.0, 0.0]) if abs(d[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
-        s = alt - d * float(np.dot(alt, d))
-    s = normalize(s)
-    t = np.cross(d, s)
-    return np.stack([d, s, t], axis=1)
+    """Base ortonormal [d, s⊥, d×s⊥] (columnas). Aritmética escalar: mucho más rápida que numpy en 3D."""
+    dx, dy, dz = float(d[0]), float(d[1]), float(d[2])
+    n = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
+    dx, dy, dz = dx / n, dy / n, dz / n
+    sx, sy, sz = float(s[0]), float(s[1]), float(s[2])
+    k = sx * dx + sy * dy + sz * dz
+    sx, sy, sz = sx - dx * k, sy - dy * k, sz - dz * k
+    ns = math.sqrt(sx * sx + sy * sy + sz * sz)
+    if ns < 1e-6:
+        ax, ay, az = (0.0, 1.0, 0.0) if abs(dy) < 0.9 else (1.0, 0.0, 0.0)
+        k = ax * dx + ay * dy + az * dz
+        sx, sy, sz = ax - dx * k, ay - dy * k, az - dz * k
+        ns = math.sqrt(sx * sx + sy * sy + sz * sz)
+    sx, sy, sz = sx / ns, sy / ns, sz / ns
+    tx, ty, tz = dy * sz - dz * sy, dz * sx - dx * sz, dx * sy - dy * sx
+    return np.array([[dx, sx, tx], [dy, sy, ty], [dz, sz, tz]])
 
 
 def frame_match(d_rest, s_rest, d_new, s_new) -> np.ndarray:
@@ -131,7 +138,7 @@ def two_bone_ik(root, target, a, b, pole):
     `pole` indica hacia dónde se dobla la articulación media.
     """
     v = target - root
-    dist = float(np.linalg.norm(v))
+    dist = norm(v)
     d = normalize(v, fallback=(0.0, -1.0, 0.0))
     lo, hi = abs(a - b) + 1e-4, a + b - 1e-4
     reachable = lo <= dist <= hi

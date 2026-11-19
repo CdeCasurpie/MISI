@@ -1,0 +1,8 @@
+name: Carrera larga en círculo (prueba de cámara y rendimiento)
+spawn: Z0_libre
+duration: 8.0
+segments:
+  - {t0: 0.3, t1: 3.0, heading_deg: 0, mode: run}
+  - {t0: 3.0, t1: 5.0, heading_deg: 90, mode: run}
+  - {t0: 5.0, t1: 7.5, heading_deg: 200, mode: run}
+expect: {no_falls: true}

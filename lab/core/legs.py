@@ -16,6 +16,14 @@ from lab.core.params import Params, CatDesc, LegDesc, G
 STANCE, SWING, AIR = "stance", "swing", "air"
 
 
+class _SimpleHit:
+    __slots__ = ("pos", "normal")
+
+    def __init__(self, pos, ny):
+        self.pos = pos
+        self.normal = np.array([0.0, ny, math.sqrt(max(0.0, 1 - ny * ny))])
+
+
 class Leg:
     def __init__(self, d: LegDesc, idx: int):
         self.d = d
@@ -32,6 +40,7 @@ class Leg:
         self.plant_pos = np.zeros(3)
         self.stance_time = 0.0
         self.no_support = False
+        self.push = False
         self.paw_error = 0.0           # distancia entre la pata resuelta por IK y la pisada (deslizamiento visual)
 
     def support_y(self):
@@ -75,49 +84,65 @@ class GaitEngine:
         jy = a.pos[1] + leg.d.joint_off[1]
         gy = ground_y if ground_y is not None else (a.ground if a.ground is not None else jy - 0.2)
         vert = jy - (gy + leg.d.paw_h)
-        R = leg.d.reach * 0.92
+        bonus = 0.012 * self.w_osc * (1.0 - mx.smoothstep(1.0, 2.5, abs(a.yaw_rate)))   # no al girar en seco
+        R = (leg.d.reach + (bonus if leg.d.front else 0.0)) * 0.92   # la escápula adelanta el hombro
         return math.sqrt(max(0.0, R * R - vert * vert))
 
     def ideal(self, leg: Leg, pose, dt_ahead=0.0, raibert=0.0):
         a = pose.anchor(leg.d.anchor)
-        yaw = a.yaw + mx.clamp(a.yaw_rate * dt_ahead, -0.6, 0.6)
+        yaw = a.yaw + mx.clamp(a.yaw_rate * dt_ahead, -0.35, 0.35)
         o = a.pos + a.vel * dt_ahead
-        q = o + mx.ry(yaw) @ leg.d.neutral + a.vel * raibert
+        spread = (0.02 * self.w_trot + 0.03 * self.w_gallop) * (1.0 if leg.d.front else -1.0)   # al correr: patas más abiertas
+        q = o + mx.ry(yaw) @ (leg.d.neutral + np.array([0.0, 0.0, spread])) + a.vel * raibert
         q[1] = a.ground if a.ground is not None else o[1] - 0.2
         return q
 
     def joint_xz(self, leg: Leg, pose, dt_ahead=0.0):
         a = pose.anchor(leg.d.anchor)
-        yaw = a.yaw + mx.clamp(a.yaw_rate * dt_ahead, -0.6, 0.6)
+        yaw = a.yaw + mx.clamp(a.yaw_rate * dt_ahead, -0.35, 0.35)
         o = a.pos + a.vel * dt_ahead
         return o + mx.ry(yaw) @ leg.d.joint_off
 
     # ---------------------------------------------------------------- planner
-    def support(self, x, z, ref_y):
+    def support_many(self, pts, ref_y):
+        """Valida apoyos en lote: rayo central + 4 de huella por punto. Devuelve lista de Hit|None."""
         p = self.p
-        top = p.max_step_up + 0.05
-        hit = self.w.ground(x, z, ref_y + top, top + 0.30)
-        if hit is None or hit.normal[1] < math.cos(math.radians(p.max_slope_deg)):
-            return None
-        dy = hit.pos[1] - ref_y
-        if dy > p.max_step_up + 0.03 or dy < -(p.max_step_down + 0.05):
-            return None
+        pts = np.atleast_2d(pts)
+        m = len(pts)
         r = p.paw_radius
-        good = 0
-        for ox, oz in ((r, 0), (-r, 0), (0, r), (0, -r)):
-            h2 = self.w.ground(x + ox, z + oz, hit.pos[1] + 0.05, 0.08)
-            if h2 is not None and abs(h2.pos[1] - hit.pos[1]) < 0.012:
-                good += 1
-        if good < 3:
-            return None
-        return hit
+        offs = np.array([[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]])
+        X = (pts[:, 0][:, None] + offs[None, :, 0]).reshape(-1)
+        Z = (pts[:, 2][:, None] + offs[None, :, 1]).reshape(-1)
+        top = p.max_step_up + 0.05
+        y, ny, hit = self.w.ground_many(X, Z, ref_y + top, top + 0.30)
+        y, ny, hit = y.reshape(m, 5), ny.reshape(m, 5), hit.reshape(m, 5)
+        out = []
+        cmin = math.cos(math.radians(p.max_slope_deg))
+        for i in range(m):
+            if not hit[i, 0] or ny[i, 0] < cmin:
+                out.append(None)
+                continue
+            dy = y[i, 0] - ref_y
+            if dy > p.max_step_up + 0.03 or dy < -(p.max_step_down + 0.05):
+                out.append(None)
+                continue
+            good = int((hit[i, 1:] & (np.abs(y[i, 1:] - y[i, 0]) < 0.012)).sum())
+            if good < 3:
+                out.append(None)
+                continue
+            # normal aproximada desde la huella
+            out.append(_SimpleHit(np.array([pts[i, 0], y[i, 0], pts[i, 2]]), ny[i, 0]))
+        return out
+
+    def support(self, x, z, ref_y):
+        return self.support_many(np.array([[x, 0.0, z]]), ref_y)[0]
 
     def plan(self, leg: Leg, pose, t_rem):
         p = self.p
         T_st = self.duty / max(self.freq, 1e-3)
         a = pose.anchor(leg.d.anchor)
         ref_y = a.ground if a.ground is not None else a.pos[1] - 0.2
-        want = self.ideal(leg, pose, t_rem, raibert=0.5 * T_st * self.w_osc)
+        want = self.ideal(leg, pose, t_rem, raibert=0.5 * T_st * self.w_osc * (1.0 + 0.35 * self.w_trot + 0.3 * self.w_gallop))
         joint = self.joint_xz(leg, pose, t_rem)
         rh = self.r_horizontal(leg, pose) * 0.9
         # acotar al disco alcanzable (horizontal) de la cadera/hombro
@@ -140,27 +165,21 @@ class GaitEngine:
         hit = self.support(want[0], want[2], ref_y)
         if hit is not None:
             return hit
-        # búsqueda en anillos, preferentemente hacia atrás (lado seguro)
+        # búsqueda en anillos (todos los candidatos de un anillo en un solo lote)
         fwd = mx.forward(a.yaw)
-        best = None
         for r in (0.02, 0.04, 0.06, 0.08, 0.11):
-            cands = []
-            for k in range(10):
-                ang = 2 * math.pi * k / 10
-                c = want + np.array([math.cos(ang) * r, 0.0, math.sin(ang) * r])
-                o2 = c - joint
-                o2[1] = 0
-                if np.linalg.norm(o2) > rh * 1.05:
-                    continue
-                cands.append((float(np.dot(c - want, fwd)), c))
-            cands.sort(key=lambda x: -x[0])     # primero los más adelantados de este anillo
-            for _, c in cands:
-                h = self.support(c[0], c[2], ref_y)
+            angs = 2 * np.pi * np.arange(10) / 10
+            C = want[None] + np.stack([np.cos(angs) * r, np.zeros(10), np.sin(angs) * r], axis=1)
+            o2 = C - joint[None]
+            o2[:, 1] = 0
+            C = C[np.linalg.norm(o2, axis=1) <= rh * 1.05]
+            if len(C) == 0:
+                continue
+            order = np.argsort(-((C - want[None]) @ fwd))
+            C = C[order]
+            for h in self.support_many(C, ref_y):
                 if h is not None:
-                    best = h
-                    break
-            if best is not None:
-                return best
+                    return h
         return None
 
     # ----------------------------------------------------------------- update
@@ -182,7 +201,7 @@ class GaitEngine:
         # cadencia mínima para que la excursión de stance quepa en el alcance (ver §4 C7)
         rh = min(self.r_horizontal(self.legs[1], pose), self.r_horizontal(self.legs[0], pose))
         if rh > 0.02:
-            f = max(f, v * self.duty / (1.6 * rh * 0.85))
+            f = max(f, v * self.duty / ((1.8 + 0.3 * self.w_gallop) * rh * 0.85))   # al galopar usa todo el disco
         f = min(f, p.freq_max * 1.4)
         f *= 1.0 + p.timing_noise * self.noise(self.t * 0.7)
         self.freq = f
@@ -209,7 +228,7 @@ class GaitEngine:
             jnt = self.joint_xz(leg, pose)
             dvec = leg.foot - jnt
             dvec[1] = 0
-            over = np.linalg.norm(dvec) > self.r_horizontal(leg, pose, leg.foot[1]) * 1.0
+            over = np.linalg.norm(dvec) > self.r_horizontal(leg, pose, leg.foot[1]) * (1.0 - 0.12 * self.w_trot)
             if over and leg.stance_time > 0.05:
                 reqs.append((0, -1.0, leg, 0.12))                       # sobre-estirada: paso de emergencia
                 continue
@@ -218,6 +237,9 @@ class GaitEngine:
                 if rem > 0.35 * (1 - self.duty) / f:
                     reqs.append((1, local, leg, max(0.09, rem)))
                     continue
+            if self.w_osc > 0.5 and self.w_gallop < 0.5 and leg.stance_time > 1.8 / max(f, 0.5):
+                reqs.append((1, -leg.stance_time, leg, max(0.1, 0.9 * (1 - self.duty) / f)))   # pata hambrienta
+                continue
             if self.w_osc < 0.95 and leg.stance_time > 0.12:
                 ideal = self.ideal(leg, pose)
                 e = ideal - leg.foot
@@ -242,9 +264,14 @@ class GaitEngine:
 
     def _allowed(self, leg, prio):
         swinging = [l for l in self.legs if l.state != STANCE]
+        # equidad: si otra pata lleva demasiado apoyada (hambrienta), tiene preferencia
+        starve = 1.8 / max(self.freq, 0.5)
+        if prio >= 1 and self.w_gallop < 0.5 and leg.stance_time < starve and any(
+                l is not leg and l.state == STANCE and l.stance_time > starve for l in self.legs):
+            return False
         stance_after = 4 - len(swinging) - 1
         if prio == 0:
-            return stance_after >= 1
+            return True      # sobre-estirada: siempre puede dar el paso (mejor un instante sin apoyo que una pata imposible)
         if self.w_gallop > 0.5:
             min_st = 1
         elif self.w_osc < 0.5:
@@ -276,11 +303,11 @@ class GaitEngine:
         H *= 1.0 + 0.08 * self.noise(self.t * 3.1 + leg.idx * 7.3)
         top = max(leg.p0[1], leg.p1[1])
         # despeje de obstáculos a lo largo del camino
-        for t in (0.25, 0.5, 0.75):
-            q = leg.p0 + (leg.p1 - leg.p0) * t
-            hit = self.w.ground(q[0], q[2], top + 0.25, 0.4)
-            if hit is not None:
-                top = max(top, hit.pos[1])
+        ts = np.array([0.25, 0.5, 0.75])
+        Q = leg.p0[None] + (leg.p1 - leg.p0)[None] * ts[:, None]
+        y, ny, hit = self.w.ground_many(Q[:, 0], Q[:, 2], top + 0.25, 0.4)
+        if hit.any():
+            top = max(top, float(y[hit].max()))
         leg.lift_A = top + H - max(leg.p0[1], leg.p1[1])
 
     def _advance_swing(self, leg, dt, pose):
@@ -289,7 +316,11 @@ class GaitEngine:
             hit = self.plan(leg, pose, leg.T * (1.0 - leg.s))
             if hit is not None:
                 d = hit.pos - leg.p1
-                if np.linalg.norm(d) < 0.08 and (abs(d[1]) < 0.02 or leg.s < 0.25):
+                # objetivo actual fuera del alcance (p.ej. el giro previsto quedó bloqueado): aceptar el nuevo
+                j = self.joint_xz(leg, pose, leg.T * (1.0 - leg.s))
+                off = leg.p1 - j
+                stale = self.w_trot < 0.5 and math.hypot(off[0], off[2]) > self.r_horizontal(leg, pose, leg.p1[1]) * 0.95
+                if (np.linalg.norm(d) < 0.08 or stale) and (abs(d[1]) < 0.02 or leg.s < 0.25):
                     leg.p1 = hit.pos.copy()
                     leg.normal = hit.normal.copy()
                     self._set_lift(leg)
@@ -303,24 +334,37 @@ class GaitEngine:
             return
         s = leg.s
         q = mx.minjerk(s)
-        pos = leg.p0 + (leg.p1 - leg.p0) * q
-        pos[1] = mx.lerp(leg.p0[1], leg.p1[1], q) + leg.lift_A * mx.bump(s)
+        # la pata se ESTIRA: avanza un poco más allá del apoyo y luego se planta (gesto muscular)
+        over = (0.025 + 0.085 * self.w_trot) if leg.d.front else (0.015 + 0.05 * self.w_trot)
+        qh = q + over * 6.75 * s * s * (1.0 - s)
+        pos = leg.p0 + (leg.p1 - leg.p0) * qh
+        pos[1] = mx.lerp(leg.p0[1], leg.p1[1], q) + leg.lift_A * mx.bump(s ** 0.8)   # despega rápido
         leg.foot = pos
 
     # ------------------------------------------------------------- saltos
     def set_air(self):
         for leg in self.legs:
             leg.state = AIR
+            leg.push = False
             leg.s = 0.0
 
     def land(self, pose, delay_hind=0.08):
         for leg in self.legs:
+            leg.push = False
             a = pose.anchor(leg.d.anchor)
+            # el suelo real donde cae (no el de antes del salto)
+            g = self.w.ground(a.pos[0], a.pos[2], a.pos[1] + 0.05, 0.8)
+            if g is not None:
+                a.ground = float(g.pos[1])
             want = self.ideal(leg, pose)
             hit = self.support(want[0], want[2], a.ground if a.ground is not None else want[1])
             if hit is None:
                 hit = self.plan(leg, pose, 0.0)
-            target = hit.pos.copy() if hit is not None else np.array([want[0], a.ground or want[1], want[2]])
+            if hit is None:
+                g2 = self.w.ground(want[0], want[2], a.pos[1] + 0.05, 0.8)
+                target = g2.pos.copy() if g2 is not None else np.array([want[0], a.ground or want[1], want[2]])
+            else:
+                target = hit.pos.copy()
             if leg.d.front or delay_hind <= 0:
                 leg.state = STANCE
                 leg.foot = target

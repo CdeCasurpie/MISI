@@ -72,16 +72,33 @@ class PoseSolver:
         """Paso 1 (antes de las patas): posición horizontal de las anclas."""
         f = mx.forward(body.yaw)
         h = self.d.body_half
-        t_old = self.thorax.pos.copy()
-        p_old = self.pelvis.pos.copy()
+        # posiciones previas SIN el balanceo lateral visual (si no, su reinicio parece velocidad lateral)
+        t_old = self.thorax.pos - mx.left(self.thorax.yaw) * getattr(self, "shift_t", 0.0)
+        p_old = self.pelvis.pos - mx.left(self.pelvis.yaw) * getattr(self, "shift_p", 0.0)
+        if not body.grounded:
+            # en el aire el cuerpo se alinea con la TANGENTE de la trayectoria (cabeza y cuerpo la siguen)
+            pc = body_pitch(body.vel[1], math.hypot(body.vel[0], body.vel[2]))
+            hc = h * math.cos(pc)
+            for a, sgn in ((self.thorax, 1.0), (self.pelvis, -1.0)):
+                a.pos[0] = body.pos[0] + f[0] * hc * sgn
+                a.pos[2] = body.pos[2] + f[2] * hc * sgn
+                a.yaw = body.yaw
+                a.yaw_rate = 0.0
+            for a, old in ((self.thorax, t_old), (self.pelvis, p_old)):
+                a.vel = (a.pos - old) / dt
+                a.vel[1] = 0
+            return
         self.thorax.pos[0] = body.pos[0] + f[0] * h
         self.thorax.pos[2] = body.pos[2] + f[2] * h
-        self.thorax.yaw = body.yaw
+        # el tórax entra primero en la curva (al caminar en arco; girando en el sitio, poco)
+        lead = mx.clamp(0.16 * body.yaw_rate, -0.3, 0.3) * (0.35 + 0.65 * mx.smoothstep(0.1, 0.45, body.speed))
+        self._lead = getattr(self, '_lead', 0.0) + (lead - getattr(self, '_lead', 0.0)) * min(1.0, dt * 8)
+        self.thorax.yaw = body.yaw                                # (el adelanto es solo visual: ver build)
         self.thorax.yaw_rate = body.yaw_rate
         # pelvis como "remolque" del tórax: las traseras siguen el camino de las delanteras
         tx = self.thorax.pos.copy()
         tx[1] = 0
-        px = self.pelvis.pos.copy()
+        px = p_old.copy()                 # sin el balanceo visual
         px[1] = 0
         dvec = tx - px
         dl = np.linalg.norm(dvec)
@@ -93,6 +110,7 @@ class PoseSolver:
         # distancia horizontal tal que la cuerda 3D pelvis–tórax conserve su largo (escalones, rampas)
         dy = self.thorax.pos[1] - self.pelvis.pos[1]
         Dh = math.sqrt(max((2 * h) ** 2 - dy * dy, (1.2 * h) ** 2))
+        Dh *= 1.0 + getattr(self, "flex", 0.0)       # galope: flexión/extensión de la columna
         newp = tx - mx.forward(yaw_p) * Dh
         old_yaw = self.pelvis.yaw
         self.pelvis.pos[0], self.pelvis.pos[2] = newp[0], newp[2]
@@ -117,18 +135,24 @@ class PoseSolver:
             if body.grounded and all(l.state != AIR for l in pair):
                 sup = float(np.mean([l.support_y() for l in pair]))
                 c = 0.55 + 0.45 * body.crouch if body.crouch < 1.0 else 1.0   # igual que las esferas
+                c *= 1.0 - 0.06 * gait.w_trot - 0.04 * gait.w_gallop          # al correr va más bajo y estirado
                 if front:
                     target = sup + hnom * (c * (1 - sit) + 1.04 * sit)
                 else:
                     target = sup + hnom * (c * (1 - sit) + 0.62 * sit)
-                # bamboleo: el ancla cae un poco cuando una de sus patas está en el aire
+                # bamboleo de péndulo invertido: la cintura baja cuando una de sus patas está en el aire
+                # (dos subidas/bajadas por zancada, ~1–1.5 cm al paso, algo más al trotar)
+                amp = (0.011 * (1 - gait.w_trot) + 0.016 * gait.w_trot) * gait.w_osc + 0.004 * (1 - gait.w_osc)
                 for l in pair:
                     if l.state == SWING:
-                        target -= 0.006 * mx.bump(l.s) * (0.6 + 0.4 * gait.w_osc)
+                        target -= amp * mx.bump(l.s)
                 # respiración
                 target += 0.0018 * math.sin(2 * math.pi * 0.35 * self.t) * (1.0 - gait.w_osc)
                 if gait.w_gallop > 0:
-                    target += 0.012 * gait.w_gallop * math.sin(2 * math.pi * gait.phi + (0 if front else math.pi))
+                    target += 0.008 * gait.w_gallop * math.sin(2 * math.pi * gait.phi + (0 if front else math.pi))
+                    # fase de vuelo: sin patas apoyadas el cuerpo se eleva (rebote)
+                    n_st = sum(1 for l in legs if l.state == STANCE)
+                    target += 0.03 * gait.w_gallop * (1.0 if n_st == 0 else 0.35 if n_st == 1 else 0.0)
                 # cota por alcance de las patas apoyadas: se aplica al OBJETIVO (suave) y,
                 # solo si hace falta, como recorte duro (nunca sobre-estirar)
                 cap = None          # cota dura (patas apoyadas)
@@ -155,14 +179,19 @@ class PoseSolver:
                     target = min(target, soft - 0.006)
                 a.pos[1], a.y_v = mx.smooth_damp(a.pos[1], target, a.y_v, self.p.height_smooth, dt)
                 if cap is not None and a.pos[1] > cap + 0.004:
-                    a.pos[1] = cap + 0.004
+                    # corregir en varios ticks (dentro del margen de alcance del 3 %), no de golpe
+                    ex = a.pos[1] - (cap + 0.004)
+                    a.pos[1] -= ex if ex > 0.012 else max(min(ex, 0.0015), ex * 0.5)
                     a.y_v = min(a.y_v, 0.0)
             else:
                 # en el aire: altura balística del cuerpo, cabeceo según la velocidad vertical
                 vy = body.vel[1] if not body.grounded else 0.0
                 tilt = self.d.body_half * math.sin(body_pitch(vy, math.hypot(body.vel[0], body.vel[2])))
                 target = body.pos[1] + hnom * 0.92 + (tilt if front else -tilt)
-                a.pos[1], a.y_v = mx.smooth_damp(a.pos[1], target, a.y_v, 0.04, dt)
+                if not front and getattr(body, "air_t", 1.0) < 0.15:
+                    # impulso: la cadera arranca baja (las traseras aún se están extendiendo)
+                    target = min(target, a.pos[1] + 0.02)
+                a.pos[1], a.y_v = mx.smooth_damp(a.pos[1], target, a.y_v, 0.025, dt)
         # columna: no estirar más allá de su largo
         c = self.thorax.pos - self.pelvis.pos
         L = self.d.spine_len * self.p.spine_max_stretch
@@ -173,8 +202,46 @@ class PoseSolver:
             need = math.sqrt(max(L * L - hz * hz, 0.0))
             if abs(c[1]) > need:
                 self.pelvis.pos[1] = self.thorax.pos[1] - math.copysign(need, c[1])
-        # arqueo del lomo
-        self.arch, self._arch_v = mx.smooth_damp(self.arch, brain.arch, self._arch_v, 0.15, dt)
+        # arqueo del lomo (+ flexión rítmica al galopar)
+        arch_t = brain.arch
+        self.flex = 0.0
+        if body.grounded and gait.w_gallop > 0:
+            ph = math.sin(2 * math.pi * gait.phi)
+            self.flex = 0.03 * gait.w_gallop * -ph      # solo leve compresión/extensión, sin arquear
+        self.arch, self._arch_v = mx.smooth_damp(self.arch, arch_t, self._arch_v, 0.08, dt)
+        # torso vivo: cada cintura rola hacia la pata en el aire y carga el peso hacia las apoyadas
+        for name, pair_front in (("p", False), ("t", True)):
+            r_t, sh_t = 0.0, 0.0
+            if body.grounded:
+                for l in legs:
+                    if l.d.front == pair_front and l.state == SWING:
+                        b_ = mx.bump(l.s)
+                        r_t -= l.d.side * b_          # baja el lado que vuela
+                        sh_t -= l.d.side * b_         # el peso se va al lado contrario
+            k_roll = (0.075 if not pair_front else 0.055) * (1 - 0.5 * gait.w_gallop)
+            k_sh = 0.007 * (1 - 0.6 * gait.w_trot)
+            r_old = getattr(self, "roll_" + name, 0.0)
+            setattr(self, "roll_" + name, r_old + (r_t * k_roll - r_old) * min(1.0, dt * 16))
+            a_ = self.pelvis if name == "p" else self.thorax
+            s_old = getattr(self, "shift_" + name, 0.0)
+            s_new = s_old + (sh_t * k_sh - s_old) * min(1.0, dt * 12)
+            setattr(self, "shift_" + name, s_new)
+            a_.pos += mx.left(a_.yaw) * s_new
+        # cabeceo del cuello sincronizado con los pasos delanteros (sutil)
+        nod = 0.0
+        if body.grounded:
+            for l in legs:
+                if l.d.front and l.state == SWING:
+                    nod += mx.bump(l.s)
+            nod = (nod - 0.35) * 0.07 * gait.w_osc * (1 - 0.6 * gait.w_gallop)
+        self.nod = getattr(self, "nod", 0.0) + (nod - getattr(self, "nod", 0.0)) * min(1.0, dt * 14)
+        self.sway = 0.035 * math.sin(2 * math.pi * gait.phi) * gait.w_osc * (1 - gait.w_trot)
+        # inercia del cuello: si el tórax sube, la cabeza "se queda atrás" un instante y luego lo sigue
+        ty = self.thorax.pos[1]
+        vy = (ty - getattr(self, "_ty_prev", ty)) / dt if dt > 0 else 0.0
+        self._ty_prev = ty
+        self._tvy = getattr(self, "_tvy", 0.0) + (vy - getattr(self, "_tvy", 0.0)) * min(1.0, dt * 10)
+        self.follow = mx.clamp(0.9 * self._tvy, -0.15, 0.15) if body.grounded else 0.0
 
     def update_secondary(self, dt, body, gait, brain):
         # ---- cabeza: anticipa el giro y estabiliza
@@ -235,9 +302,9 @@ class PoseSolver:
         cd = chord / c
         up = mx.UP - cd * float(np.dot(mx.UP, cd))
         up = mx.normalize(up, (0, 1, 0))
-        bend = mx.wrap(self.thorax.yaw - self.pelvis.yaw)
+        bend = mx.wrap(self.thorax.yaw + getattr(self, '_lead', 0.0) - self.pelvis.yaw)
         lat = mx.left(self.pelvis.yaw + 0.5 * bend)
-        lateral = -lat * bend * c * 0.22
+        lateral = -lat * bend * c * 0.42
         mid = 0.5 * (P0 + P4)
         sign = mx.clamp(self.arch, -1.0, 1.0)
         ts = np.linspace(0, 1, 25)
@@ -279,19 +346,29 @@ class PoseSolver:
         Q = {}
         sp = self.spine_points()
         n = len(d.spine_bones)
+        rp, rt = getattr(self, "roll_p", 0.0), getattr(self, "roll_t", 0.0)
+
+        def lat(yaw, roll):
+            return mx.left(yaw) * math.cos(roll) + mx.UP * math.sin(roll)
+
         for k, b in enumerate(d.spine_bones):
-            yaw_k = self.pelvis.yaw + mx.wrap(self.thorax.yaw - self.pelvis.yaw) * (k / n)
+            u = k / (n - 1)
+            yaw_k = self.pelvis.yaw + mx.wrap(self.thorax.yaw + getattr(self, '_lead', 0.0) - self.pelvis.yaw) * (k / n)
             rest_dir = self.spine_rest_pts[k + 1] - self.spine_rest_pts[k]
-            Q[I[b]] = mx.frame_match(rest_dir, X, sp[k + 1] - sp[k], mx.left(yaw_k))
+            Q[I[b]] = mx.frame_match(rest_dir, X, sp[k + 1] - sp[k], lat(yaw_k, rp + (rt - rp) * u))
         # tórax: pitch de la última vértebra
         last = sp[-1] - sp[-2]
         t_pitch = -math.atan2(last[1], math.hypot(last[0], last[2])) - (-math.atan2(
             self.spine_rest_pts[-1][1] - self.spine_rest_pts[-2][1],
             self.spine_rest_pts[-1][2] - self.spine_rest_pts[-2][2]))
         # cuello y cabeza
-        Qh = mx.ry(self.head_yaw) @ mx.axis_angle(X, self.head_pitch)
-        neck_yaw = self.thorax.yaw + 0.5 * mx.wrap(self.head_yaw - self.thorax.yaw)
-        Qneck = mx.ry(neck_yaw) @ mx.axis_angle(X, 0.5 * (self.head_pitch + t_pitch))
+        nod, sway = getattr(self, "nod", 0.0), getattr(self, "sway", 0.0)
+        fol = getattr(self, "follow", 0.0)
+        # el cuello sigue al torso (inclinación + sube/baja) con inercia; la cabeza solo se estabiliza en parte
+        Qh = mx.ry(self.head_yaw + sway * 0.5) @ mx.axis_angle(X, self.head_pitch + 0.45 * t_pitch + 0.5 * nod + 0.6 * fol)
+        ty_ = self.thorax.yaw + getattr(self, '_lead', 0.0)
+        neck_yaw = ty_ + 0.5 * mx.wrap(self.head_yaw - ty_) + sway
+        Qneck = mx.ry(neck_yaw) @ mx.axis_angle(X, 0.85 * t_pitch + 0.4 * self.head_pitch + nod + fol)
         Q[I["spine.004"]] = Qneck
         Q[I["spine.005"]] = Qh
         Q[I["spine.006"]] = Qh
@@ -304,7 +381,7 @@ class PoseSolver:
                 j = self.thorax.pos + mx.ry(self.thorax.yaw) @ leg.d.joint_off
                 paw = leg.foot + mx.UP * leg.d.paw_h
                 th = math.atan2(float(np.dot(paw - j, fwd_t)), max(1e-3, j[1] - paw[1]))
-                Q[I[leg.d.bones[0]]] = mx.axis_angle(left_t, -0.35 * th) @ Qt3
+                Q[I[leg.d.bones[0]]] = mx.axis_angle(left_t, -0.6 * th) @ Qt3   # la escápula acompaña a la pata
         pos_root = sp[0]
         Gt, GR = forward_kinematics(sk, Q, pos_root)
         # ---- patas
@@ -318,7 +395,7 @@ class PoseSolver:
                 sh_b, up_b, fo_b, ha_b, to_b = leg.d.bones
                 S = Gt[I[up_b]]
                 A, B, C = leg.d.lengths
-                curl = 1.1 * mx.bump(leg.s) if leg.state == SWING else (0.6 if leg.state == AIR else 0.0)
+                curl = (1.1 + 0.5 * gait.w_trot) * mx.bump(leg.s) if leg.state == SWING else (0.6 if leg.state == AIR else 0.0)
                 woff = mx.axis_angle(left_t, -curl) @ (mx.ry(self.thorax.yaw) @ d.wrist_off_front)
                 W = paw + woff
                 pole = -fwd_t + left_t * leg.d.side * 0.15

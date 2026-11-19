@@ -12,6 +12,13 @@ from lab.core import mathx as mx
 from lab.core.params import Params, CatDesc, G
 
 
+class _H:
+    __slots__ = ("pos",)
+
+    def __init__(self, y):
+        self.pos = (0.0, y, 0.0)
+
+
 class BodyController:
     def __init__(self, desc: CatDesc, p: Params, world):
         self.d, self.p, self.w = desc, p, world
@@ -71,16 +78,25 @@ class BodyController:
         (la pared la resuelve el collide&slide, no el agachado).
         """
         f = mx.forward(self.yaw)
-        cs = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.25)
-        for c in cs:
-            C0, R = self.sphere_centers(crouch=c)
-            C = np.vstack([C0, C0 + f * look_ahead])
-            RR = np.concatenate([R, R])
-            d, n = self.w.sdf_grad(C)
-            bad = (d < RR + 0.004) & (n[:, 1] < 0.3)
-            if not bad.any():
+
+        def blocked(cs):
+            pts, RR = [], []
+            for c in cs:
+                C0, R = self.sphere_centers(crouch=c)
+                pts += [C0, C0 + f * look_ahead]
+                RR += [R, R]
+            d, n = self.w.sdf_grad(np.vstack(pts))
+            bad = (d < np.concatenate(RR) + 0.004) & (n[:, 1] < 0.3)
+            return bad.reshape(len(cs), -1).any(axis=1)
+
+        if not blocked((1.0,))[0]:
+            return 1.0
+        cs = (0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.25)
+        b = blocked(cs)
+        for c, bb in zip(cs, b):
+            if not bb:
                 return c
-        return 1.0
+        return 1.0                     # ningún agachado sirve: es una pared
 
     # ---------------------------------------------------------------- update
     def update(self, dt, speed_des, heading_des, crouch_target, speed_limit=None, accel=None):
@@ -95,9 +111,27 @@ class BodyController:
     def _update_ground(self, dt, speed_des, heading_des, speed_limit, accel):
         p = self.p
         # ---- giro (aceleración angular limitada; en reposo los pies se reacomodan con pasos)
+        # caminar A LO LARGO de una pared en vez de empujarla: proyectar el rumbo sobre su tangente
+        if heading_des is not None and speed_des > 1e-3:
+            C, R = self.sphere_centers()
+            d, n = self.w.sdf_grad(C)
+            near = (d < R + 0.02) & (np.hypot(n[:, 0], n[:, 2]) > 0.6)
+            if near.any():
+                nw = n[near].sum(0)
+                nw[1] = 0.0
+                ln = np.linalg.norm(nw)
+                if ln > 1e-6:
+                    nw /= ln
+                    hd = mx.forward(heading_des)
+                    k = float(np.dot(hd, nw))
+                    if k < 0.0:
+                        tg = hd - nw * k
+                        if np.linalg.norm(tg) > 0.25:
+                            heading_des = mx.yaw_of(tg)
         if heading_des is not None and speed_des > 1e-3:
             err = mx.wrap(heading_des - self.yaw)
             wmax = mx.lerp(p.yaw_rate_max, p.yaw_rate_run, mx.clamp(self.speed / p.speed_run, 0, 1))
+            wmax = min(wmax, 3.0 / max(self.speed, 0.3))          # aceleración lateral máx ~3 m/s² (curvas abiertas a alta velocidad)
             target_rate = mx.clamp(err * 6.0, -wmax, wmax)
         else:
             err = 0.0
@@ -132,9 +166,13 @@ class BodyController:
         self.yaw = new_yaw
         # ---- suelo bajo cadera y pecho
         half = self.d.body_half
-        hp = self.ground_probe(self.pos[0] - f[0] * half, self.pos[2] - f[2] * half, self.ground_p)
-        ht = self.ground_probe(self.pos[0] + f[0] * half, self.pos[2] + f[2] * half, self.ground_t)
-        hc = self.ground_probe(self.pos[0], self.pos[2], 0.5 * (self.ground_p + self.ground_t))
+        X = np.array([self.pos[0] - f[0] * half, self.pos[0] + f[0] * half, self.pos[0]])
+        Z = np.array([self.pos[2] - f[2] * half, self.pos[2] + f[2] * half, self.pos[2]])
+        refs = np.array([self.ground_p, self.ground_t, 0.5 * (self.ground_p + self.ground_t)])
+        top = self.p.max_step_up + 0.03
+        y, ny, hit = self.w.ground_many(X, Z, refs + top, top + self.p.max_step_down + 0.06)
+        ok = hit & (ny >= 0.35)
+        hp, ht, hc = [(_H(y[i]) if ok[i] else None) for i in range(3)]
         if hp is None and ht is None and hc is None:
             # sin apoyo: caída (no debería ocurrir con el instinto de borde)
             self.grounded = False
@@ -163,7 +201,7 @@ class BodyController:
                 l = np.linalg.norm(nxz)
                 if l < 0.3:        # techo/suelo: lo maneja el agachado, no el empuje lateral
                     continue
-                cand = nxz / l * (pen[k] + 1e-4)
+                cand = nxz / l * min((pen[k] + 1e-4) / l, 2.0 * pen[k] + 1e-4)   # normales diagonales (esquinas)
                 # tomar el mayor empuje por eje
                 for ax in (0, 2):
                     if abs(cand[ax]) > abs(push[ax]):
@@ -177,6 +215,7 @@ class BodyController:
     # ----------------------------------------------------------------- aire
     def start_jump(self, plan):
         self.jump = plan
+        self.air_t = 0.0
         self.grounded = False
         self.vel = plan.v0.copy()
         self.speed = 0.0
@@ -184,6 +223,7 @@ class BodyController:
         self.events.append("takeoff")
 
     def _update_air(self, dt):
+        self.air_t = getattr(self, "air_t", 0.0) + dt
         self.vel[1] -= G * dt
         new = self.pos + self.vel * dt
         # colisiones laterales (paredes) en el aire

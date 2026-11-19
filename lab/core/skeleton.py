@@ -38,6 +38,11 @@ class SkeletonDesc:
 
         for i in range(n):
             visit(i)
+        depth = np.zeros(n, int)
+        for i in self.order:
+            p = self.parents[i]
+            depth[i] = 0 if p < 0 else depth[p] + 1
+        self.levels = [np.nonzero(depth == d)[0] for d in range(depth.max() + 1)]
         if self.rest_global_R is None:
             self.rest_global_R = np.zeros((n, 3, 3))
             self.rest_global_t = np.zeros((n, 3))
@@ -72,26 +77,29 @@ class SkeletonDesc:
 
 
 def forward_kinematics(desc: SkeletonDesc, Q: dict, root_pos: np.ndarray):
-    """Calcula posiciones (N,3) y rotaciones globales (N,3,3).
+    """Calcula posiciones (N,3) y rotaciones globales (N,3,3), vectorizado por niveles del árbol.
 
     `Q`: {indice: matriz delta global}. `root_pos`: posición mundial de la cabeza del hueso raíz.
     """
     n = len(desc.names)
     G_R = np.zeros((n, 3, 3))
     G_t = np.zeros((n, 3))
-    for i in desc.order:
-        p = desc.parents[i]
-        if p < 0:
-            G_t[i] = root_pos
-            q = Q.get(i)
-            G_R[i] = (q if q is not None else np.eye(3)) @ desc.rest_global_R[i]
-        else:
-            G_t[i] = G_t[p] + G_R[p] @ desc.rest_local_t[i]
-            q = Q.get(i)
-            if q is not None:
-                G_R[i] = q @ desc.rest_global_R[i]
-            else:
-                G_R[i] = G_R[p] @ desc.rest_local_R[i]
+    has = np.zeros(n, bool)
+    QR = np.zeros((n, 3, 3))
+    if Q:
+        idx = np.fromiter(Q.keys(), int)
+        has[idx] = True
+        QR[idx] = np.einsum("nij,njk->nik", np.array(list(Q.values())), desc.rest_global_R[idx])
+    for lvl in desc.levels:
+        par = desc.parents[lvl]
+        root = par < 0
+        if root.all():
+            G_t[lvl] = root_pos
+            G_R[lvl] = np.where(has[lvl, None, None], QR[lvl], desc.rest_global_R[lvl])
+            continue
+        G_t[lvl] = G_t[par] + np.einsum("nij,nj->ni", G_R[par], desc.rest_local_t[lvl])
+        rigid = np.einsum("nij,njk->nik", G_R[par], desc.rest_local_R[lvl])
+        G_R[lvl] = np.where(has[lvl, None, None], QR[lvl], rigid)
     return G_t, G_R
 
 

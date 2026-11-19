@@ -76,7 +76,53 @@ class MeshDrawer:
         RL.UpdateMeshBuffer(self.mesh[0], 3, ffi.from_buffer(col), col.nbytes, 0)
 
     def draw(self):
+        RL.rlDisableBackfaceCulling()
         RL.DrawMesh(self.mesh[0], self.mat, self.ident[0])
+        RL.rlEnableBackfaceCulling()
+
+
+class WorldMesh:
+    """Todas las cajas en UNA malla estática (una sola llamada de dibujo)."""
+
+    def __init__(self, world):
+        corners = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)], float)
+        faces = [(0, 1, 3, 2, (-1, 0, 0)), (4, 6, 7, 5, (1, 0, 0)), (0, 4, 5, 1, (0, -1, 0)),
+                 (2, 3, 7, 6, (0, 1, 0)), (0, 2, 6, 4, (0, 0, -1)), (1, 5, 7, 3, (0, 0, 1))]
+        light = mx.normalize(np.array([0.4, 1.0, 0.3]))
+        V_, C_ = [], []
+        for c, h, R, col in zip(world.C, world.H, world.R, world.colors):
+            w = (corners * h) @ R.T + c
+            for a, b, cc, d, n in faces:
+                nn = R @ np.array(n, float)
+                sh = 0.45 + 0.55 * max(0.0, float(nn @ light))
+                rgb = tuple(int(min(255, v * sh)) for v in col)
+                for tri in ((a, b, cc), (a, cc, d)):
+                    for k in tri:
+                        V_.append(w[k])
+                        C_.append(rgb + (255,))
+        v = np.array(V_, np.float32)
+        col = np.array(C_, np.uint8)
+        # orientar triángulos hacia afuera (raylib descarta caras traseras)
+        tri = v.reshape(-1, 3, 3)
+        nrm = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        cen = tri.mean(1)
+        self.mesh = ffi.new("Mesh *")
+        self.mesh.vertexCount = len(v)
+        self.mesh.triangleCount = len(v) // 3
+        self._v = ffi.new("float[]", v.size)
+        self._c = ffi.new("unsigned char[]", col.size)
+        ffi.memmove(self._v, v.tobytes(), v.nbytes)
+        ffi.memmove(self._c, col.tobytes(), col.nbytes)
+        self.mesh.vertices = self._v
+        self.mesh.colors = self._c
+        RL.UploadMesh(self.mesh, False)
+        self.mat = RL.LoadMaterialDefault()
+        self.ident = ffi.new("Matrix *", [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+
+    def draw(self):
+        RL.rlDisableBackfaceCulling()
+        RL.DrawMesh(self.mesh[0], self.mat, self.ident[0])
+        RL.rlEnableBackfaceCulling()
 
 
 class Viewer:
@@ -101,10 +147,33 @@ class Viewer:
         rl.set_target_fps(60)
         self.camera = rl.Camera3D(V((0, 1, -2)), V((0, 0, 0)), V((0, 1, 0)), 45.0, rl.CAMERA_PERSPECTIVE)
         self.mesh = MeshDrawer(SkinnedMesh(self.cat.sk))
+        self.world_mesh = WorldMesh(self.world)
+        self._bones = self._bone_table()
         self.spawn(0 if not self.auto else self.zone_names.index(self.auto["spawn"]))
         self._events_i = 0
 
     # ----------------------------------------------------------------- utils
+    def _bone_table(self):
+        sk = self.cat.sk
+        out = []
+        for i, n in enumerate(sk.names):
+            p = sk.parents[i]
+            if p < 0:
+                continue
+            if n.startswith(SKIP_PREFIX) or sk.names[p].startswith(SKIP_PREFIX):
+                out.append((i, p, n, None))
+                continue
+            col = (70, 140, 230, 255)
+            for k, c in LEG_COL.items():
+                side = k[1]
+                front = k[0] == "F"
+                if n.endswith("." + side) and n.startswith(("shoulder", "upper_arm", "forearm", "hand", "f_toe") if front else ("thigh", "shin", "foot", "r_toe")):
+                    col = c
+            if n.startswith("tail"):
+                col = (170, 90, 200, 255)
+            out.append((i, p, n, col))
+        return out
+
     def spawn(self, k):
         self.zone = k % len(self.zone_names)
         pos, yaw = self.spawns[self.zone_names[self.zone]]
@@ -112,6 +181,8 @@ class Viewer:
         self.cam_yaw = yaw + math.radians(-120)
         self.trail.clear()
         self.sim_t = 0.0
+        if hasattr(self, "_cam_t"):
+            del self._cam_t
         self._events_i = 0
 
     def read_input(self):
@@ -129,8 +200,8 @@ class Viewer:
         m = np.zeros(2)
         if rl.is_key_down(rl.KEY_W): m += f
         if rl.is_key_down(rl.KEY_S): m -= f
-        if rl.is_key_down(rl.KEY_D): m -= r
-        if rl.is_key_down(rl.KEY_A): m += r
+        if rl.is_key_down(rl.KEY_D): m += r      # r = derecha de la cámara
+        if rl.is_key_down(rl.KEY_A): m -= r
         if np.linalg.norm(m) > 0:
             m = m / np.linalg.norm(m)
         mode = "walk"
@@ -163,83 +234,86 @@ class Viewer:
             self.cam_pitch = mx.clamp(self.cam_pitch + d.y * 0.004, math.radians(-10), math.radians(80))
         self.cam_dist = mx.clamp(self.cam_dist * (1 - 0.1 * rl.get_mouse_wheel_move()), 0.35, 8.0)
 
-    def update_camera(self):
-        tgt = self.cat.pose.thorax.pos * 0.5 + self.cat.pose.pelvis.pos * 0.5
+    def update_camera(self, dt):
+        """Seguimiento con resorte críticamente amortiguado (independiente de los FPS) + anticipación."""
+        cat = self.cat
+        tgt = 0.5 * (cat.pose.thorax.pos + cat.pose.pelvis.pos)
+        tgt = tgt + cat.body.vel * 0.25                     # mirar un poco hacia donde va
+        if not hasattr(self, "_cam_t"):
+            self._cam_t = tgt.copy()
+            self._cam_v = np.zeros(3)
+        dt_ = max(dt, 1e-4)
+        xz, vxz = mx.smooth_damp(self._cam_t, tgt, self._cam_v, 0.10, dt_)
+        y, vy = mx.smooth_damp(self._cam_t[1], tgt[1], self._cam_v[1], 0.55, dt_)
+        self._cam_t = np.array([xz[0], y, xz[2]])
+        self._cam_v = np.array([vxz[0], vy, vxz[2]])
+        self._cam_t[1] = mx.clamp(self._cam_t[1], tgt[1] - 0.35, tgt[1] + 0.35)
+        # nunca dejar al gato a más de 0.6 m del centro de la vista
+        d = tgt - self._cam_t
+        d[1] = 0.0
+        n = np.linalg.norm(d)
+        if n > 0.6:
+            self._cam_t = tgt - d / n * 0.6
+        dist = self.cam_dist * (1.0 + 0.35 * min(1.0, cat.body.speed / 2.0))   # alejarse un poco al correr
         cp = math.cos(self.cam_pitch)
-        off = np.array([math.sin(self.cam_yaw) * cp, math.sin(self.cam_pitch), math.cos(self.cam_yaw) * cp]) * self.cam_dist
-        cur_t = np.array([self.camera.target.x, self.camera.target.y, self.camera.target.z])
-        t = cur_t + (tgt - cur_t) * 0.15
-        self.camera.target = V(t)
-        self.camera.position = V(t + off)
+        off = np.array([math.sin(self.cam_yaw) * cp, math.sin(self.cam_pitch), math.cos(self.cam_yaw) * cp]) * dist
+        self.camera.target = V(self._cam_t)
+        self.camera.position = V(self._cam_t + off)
 
     # ------------------------------------------------------------------ draw
     def draw_world(self):
-        w = self.world
-        for c, h, R, col in zip(w.C, w.H, w.R, w.colors):
-            ang = math.acos(mx.clamp((np.trace(R) - 1) / 2, -1, 1))
-            axis = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
-            rl.rl_push_matrix()
-            rl.rl_translatef(float(c[0]), float(c[1]), float(c[2]))
-            if ang > 1e-6 and np.linalg.norm(axis) > 1e-9:
-                axis = axis / np.linalg.norm(axis)
-                rl.rl_rotatef(math.degrees(ang), float(axis[0]), float(axis[1]), float(axis[2]))
-            size = V(2 * h)
-            rl.draw_cube_v(V((0, 0, 0)), size, rl.Color(*col, 255))
-            rl.draw_cube_wires_v(V((0, 0, 0)), size, rl.Color(40, 42, 48, 255))
-            rl.rl_pop_matrix()
+        self.world_mesh.draw()
 
     def draw_cat(self, Gt):
         cat = self.cat
         sk = cat.sk
+        T = lambda p: (float(p[0]), float(p[1]), float(p[2]))
+        mesh_on = self.show["mesh"]
         if self.show["skeleton"]:
-            for i, n in enumerate(sk.names):
-                p = sk.parents[i]
-                if p < 0:
+            for i, p, n, col in self._bones:
+                if col is None:            # huesos de la cara: solo sin malla, como líneas finas
+                    if not mesh_on:
+                        RL.DrawLine3D(T(Gt[p]), T(Gt[i]), (200, 200, 210, 120))
                     continue
-                if n.startswith(SKIP_PREFIX) or sk.names[p].startswith(SKIP_PREFIX):
-                    rl.draw_line_3d(V(Gt[p]), V(Gt[i]), rl.Color(200, 200, 210, 120))
-                    continue
-                col = rl.Color(70, 140, 230, 255)
-                for k, c in LEG_COL.items():
-                    side = "L" if k[1] == "L" else "R"
-                    front = k[0] == "F"
-                    if n.endswith("." + side) and n.startswith(("shoulder", "upper_arm", "forearm", "hand", "f_toe") if front else ("thigh", "shin", "foot", "r_toe")):
-                        col = rl.Color(*c)
-                if n.startswith("tail"):
-                    col = rl.Color(170, 90, 200, 255)
-                rl.draw_cylinder_ex(V(Gt[p]), V(Gt[i]), 0.004, 0.004, 6, col)
-                rl.draw_sphere_ex(V(Gt[i]), 0.0055, 5, 6, rl.Color(240, 240, 250, 255))
+                if mesh_on:
+                    RL.DrawLine3D(T(Gt[p]), T(Gt[i]), col)
+                else:
+                    RL.DrawCylinderEx(T(Gt[p]), T(Gt[i]), 0.004, 0.004, 5, col)
+                    RL.DrawSphereEx(T(Gt[i]), 0.0055, 4, 5, (240, 240, 250, 255))
         for leg in cat.gait.legs:
-            col = rl.Color(60, 220, 90, 255) if leg.state == STANCE else rl.Color(255, 160, 40, 255)
+            col = (60, 220, 90, 255) if leg.state == STANCE else (255, 160, 40, 255)
             if self.show["phases"]:
-                rl.draw_sphere_ex(V(leg.foot + mx.UP * 0.004), 0.012, 6, 8, col)
+                RL.DrawSphereEx(T(leg.foot + mx.UP * 0.004), 0.012, 5, 6, col)
             if self.show["targets"] and leg.state == SWING:
-                rl.draw_sphere_ex(V(leg.p1 + mx.UP * 0.003), 0.008, 5, 6, rl.Color(255, 230, 60, 255))
-                rl.draw_line_3d(V(leg.foot), V(leg.p1), rl.Color(255, 230, 60, 255))
+                RL.DrawSphereEx(T(leg.p1 + mx.UP * 0.003), 0.008, 4, 5, (255, 230, 60, 255))
+                RL.DrawLine3D(T(leg.foot), T(leg.p1), (255, 230, 60, 255))
         if self.show["phases"]:
             st = [l.foot for l in cat.gait.legs if l.state == STANCE]
             if len(st) >= 2:
-                order = sorted(st, key=lambda q: math.atan2(q[0] - np.mean(st, 0)[0], q[2] - np.mean(st, 0)[2]))
+                m = np.mean(st, 0)
+                order = sorted(st, key=lambda q: math.atan2(q[0] - m[0], q[2] - m[2]))
                 for a, b in zip(order, order[1:] + order[:1]):
-                    rl.draw_line_3d(V(a + mx.UP * 0.002), V(b + mx.UP * 0.002), rl.Color(60, 220, 90, 255))
+                    RL.DrawLine3D(T(a + mx.UP * 0.002), T(b + mx.UP * 0.002), (60, 220, 90, 255))
         if self.show["collision"]:
             C, R = cat.body.sphere_centers()
             for c, r in zip(C, R):
-                rl.draw_sphere_wires(V(c), float(r), 6, 8, rl.Color(255, 80, 80, 200))
+                RL.DrawSphereWires(T(c), float(r), 6, 8, (255, 80, 80, 200))
         if self.show["targets"]:
-            jp = cat.brain.plan if cat.brain.state in ("jump_prep", "airborne") else None
+            br = cat.brain
+            jp = br.plan if br.state in ("jump_prep", "airborne") else (br.ready_plan if br.anticipating else None)
             if jp is not None:
-                pts = [jp.pos_at(jp.T * k / 30) for k in range(31)]
+                pts = [jp.pos_at(jp.T * k / 24) for k in range(25)]
+                col = (255, 220, 40, 255) if br.state in ("jump_prep", "airborne") else (255, 220, 40, 110)
                 for a, b in zip(pts, pts[1:]):
-                    rl.draw_line_3d(V(a), V(b), rl.Color(255, 220, 40, 255))
-                rl.draw_sphere_ex(V(jp.end), 0.02, 6, 8, rl.Color(255, 220, 40, 255))
-            if cat.brain.edge_dist is not None:
+                    RL.DrawLine3D(T(a), T(b), col)
+                RL.DrawSphereEx(T(jp.end), 0.02, 5, 6, col)
+            if br.edge_dist is not None:
                 f = mx.forward(cat.body.yaw)
-                q = cat.body.pos + f * (cat.desc.body_half + cat.desc.legs[1].neutral[2] + cat.brain.edge_dist)
+                q = cat.body.pos + f * (cat.desc.body_half + cat.desc.legs[1].neutral[2] + br.edge_dist)
                 l = mx.left(cat.body.yaw)
-                rl.draw_line_3d(V(q + l * 0.1 + mx.UP * 0.005), V(q - l * 0.1 + mx.UP * 0.005), rl.Color(255, 50, 50, 255))
+                RL.DrawLine3D(T(q + l * 0.1 + mx.UP * 0.005), T(q - l * 0.1 + mx.UP * 0.005), (255, 50, 50, 255))
             for a, b in zip(self.trail, self.trail[1:]):
-                rl.draw_line_3d(V(a), V(b), rl.Color(120, 200, 255, 160))
+                RL.DrawLine3D(T(a), T(b), (120, 200, 255, 160))
 
     def draw_hud(self, fps_sim):
         cat = self.cat
@@ -249,36 +323,42 @@ class Viewer:
             f"zona [{self.zone + 1}] {self.zone_names[self.zone]}   sim x{self.speed:g}{'  PAUSA' if self.paused else ''}",
             f"estado: {br.state}   v={b.speed:.2f} m/s   marcha={gait}  f={g.freq:.2f} Hz  duty={g.duty:.2f}",
             f"agachado={b.crouch:.2f}  sentado={br.sit_w:.2f}  borde={'%.2f m' % br.edge_dist if br.edge_dist is not None else '-'}"
-            f"  sin_apoyo={g.no_support}  caídas_no_pedidas={cat.unrequested_falls}",
+            f"  salto listo={'sí' if br.anticipating else 'no'}  caídas_no_pedidas={cat.unrequested_falls}",
             "patas: " + "  ".join(f"{l.d.name}:{'S' if l.state == STANCE else 'w' if l.state == SWING else 'a'}" for l in g.legs),
         ]
         if br.refused > 0:
             lines.append("salto rechazado: no hay aterrizaje alcanzable")
         y = 8
-        for s in lines:
-            rl.draw_text(s, 10, y, 18, rl.Color(235, 235, 240, 255))
+        for s_ in lines:
+            RL.DrawText(s_.encode(), 10, y, 18, (235, 235, 240, 255))
             y += 22
-        # diagrama de marcha (últimos 2 s)
+        # diagrama de marcha (últimos 2 s): un rectángulo por tramo de apoyo
         H = 12
         x0, y0 = 10, y + 6
-        hist = self.contact_hist[-240:]
-        rl.draw_rectangle(x0 - 2, y0 - 2, 244, 4 * (H + 3) + 4, rl.Color(20, 20, 25, 180))
+        hist = np.array(self.contact_hist[-240:], bool) if self.contact_hist else np.zeros((0, 4), bool)
+        RL.DrawRectangle(x0 - 2, y0 - 2, 244, 4 * (H + 3) + 4, (20, 20, 25, 180))
         for li, name in enumerate(["HL", "FL", "HR", "FR"]):
-            rl.draw_text(name, x0 + 246, y0 + li * (H + 3) - 1, 12, rl.Color(*LEG_COL[name]))
-            for k, c in enumerate(hist):
-                if c[li]:
-                    rl.draw_rectangle(x0 + k, y0 + li * (H + 3), 1, H, rl.Color(*LEG_COL[name]))
-        rl.draw_text("WASD mover · Shift correr · Ctrl acechar · Espacio saltar · C sentarse · 1-0 zonas · R reiniciar · "
-                     "F1-F4 capas · M malla · K esqueleto · P pausa", 10, rl.get_screen_height() - 26, 16,
-                     rl.Color(200, 200, 210, 255))
-        rl.draw_fps(rl.get_screen_width() - 90, 8)
+            RL.DrawText(name.encode(), x0 + 246, y0 + li * (H + 3) - 1, 12, LEG_COL[name])
+            if len(hist) == 0:
+                continue
+            c = np.concatenate([[False], hist[:, li], [False]])
+            starts = np.nonzero(~c[:-1] & c[1:])[0]
+            ends = np.nonzero(c[:-1] & ~c[1:])[0]
+            for a_, b_ in zip(starts, ends):
+                RL.DrawRectangle(x0 + int(a_), y0 + li * (H + 3), int(b_ - a_), H, LEG_COL[name])
+        RL.DrawText("WASD mover · Shift correr · Ctrl acechar · Espacio saltar · C sentarse · 1-0 zonas · R reiniciar · "
+                    "F1-F4 capas · M malla · K esqueleto · P pausa".encode(), 10, RL.GetScreenHeight() - 26, 16,
+                    (200, 200, 210, 255))
+        RL.DrawFPS(RL.GetScreenWidth() - 90, 8)
 
     # ------------------------------------------------------------------- loop
     def run(self):
         self.contact_hist = []
         shot_i = 0
         os.makedirs(self.outdir, exist_ok=True)
+        frame_ms = []
         while not rl.window_should_close():
+            t_frame = time.perf_counter()
             dt = rl.get_frame_time()
             if self.auto:
                 dt = 1.0 / 60.0
@@ -297,7 +377,7 @@ class Viewer:
             Gt, GR = self.cat.skeleton()
             if self.show["mesh"]:
                 self.mesh.update(Gt, GR)
-            self.update_camera()
+            self.update_camera(dt)
             rl.begin_drawing()
             rl.clear_background(rl.Color(28, 30, 36, 255))
             rl.begin_mode_3d(self.camera)
@@ -309,6 +389,7 @@ class Viewer:
             if self.show["hud"]:
                 self.draw_hud(0)
             rl.end_drawing()
+            frame_ms.append((time.perf_counter() - t_frame) * 1000)
             if self.auto:
                 if shot_i < len(self.shots) and self.sim_t >= self.shots[shot_i]:
                     img = rl.load_image_from_screen()
@@ -319,6 +400,9 @@ class Viewer:
                     shot_i += 1
                 if self.sim_t >= self.auto["duration"] or shot_i >= len(self.shots) > 0:
                     break
+        if frame_ms:
+            fm = np.array(frame_ms[5:] or frame_ms)
+            print(f"frame: media {fm.mean():.1f} ms, p95 {np.percentile(fm, 95):.1f} ms")
         rl.close_window()
 
 
