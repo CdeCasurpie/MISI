@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460">
+  <rect width="960" height="460" fill="white"/>
+  <g font-family="Liberation Sans,sans-serif" font-size="16" fill="#292b2b">
+    <text x="480" y="28" text-anchor="middle" font-size="13" letter-spacing="1" fill="#666a68">RESUMEN DE COMPORTAMIENTO · TRANSICIONES PRINCIPALES</text>
+    <g fill="#f2f2ef" stroke="#9fa5a0">
+      <rect x="45" y="73" width="205" height="49" rx="3"/>
+      <rect x="45" y="174" width="205" height="49" rx="3"/>
+      <rect x="45" y="275" width="205" height="49" rx="3"/>
+      <rect x="375" y="174" width="205" height="49" rx="3"/>
+      <rect x="710" y="174" width="205" height="49" rx="3"/>
+      <rect x="710" y="275" width="205" height="49" rx="3"/>
+      <rect x="375" y="368" width="205" height="49" rx="3"/>
+      <rect x="45" y="368" width="205" height="49" rx="3"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="147" y="104">idle · reposo</text>
+      <text x="147" y="205">locomote · marcha</text>
+      <text x="147" y="306">edge_inspect · borde</text>
+      <text x="477" y="205">jump_prep · preparación</text>
+      <text x="812" y="205">airborne · salto</text>
+      <text x="812" y="306">land · aterrizaje</text>
+      <text x="477" y="399">fall · caída</text>
+      <text x="147" y="399">sit · sentado</text>
+    </g>
+    <g fill="none" stroke="#626863" stroke-width="1.6">
+      <path d="M135 122v48m25 4v-48m-13 97v48M250 198h121m209 0h126m106 25v48M710 299H640V96H254M250 220H330V392h41m210 0h126V304M45 98H22v294h19"/>
+    </g>
+    <g fill="#626863">
+      <path d="M130 166l5 8 5-8zm25-36l5-8 5 8zm-13 137l5 8 5-8zm225-74l8 5-8 5zm335 0l8 5-8 5zm105 74l5 8 5-8zM258 91l-8 5 8 5zm109 296l8 5-8 5zM37 387l8 5-8 5z"/>
+    </g>
+    <g font-size="12" fill="#555b56">
+      <text x="265" y="187">salto válido desde suelo</text>
+      <text x="615" y="187">despegar</text>
+      <text x="820" y="253">contacto</text>
+      <text x="486" y="84">temporizador terminado</text>
+      <text x="263" y="369">sin apoyo</text>
+      <text x="48" y="353">sentarse</text>
+    </g>
+  </g>
+</svg>

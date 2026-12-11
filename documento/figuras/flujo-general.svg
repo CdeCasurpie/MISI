@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="535" viewBox="0 0 960 535">
+  <rect width="960" height="535" fill="#fff"/>
+  <g font-family="Liberation Sans, sans-serif" fill="#292b2b">
+    <g font-size="14" fill="#666a68" letter-spacing="1">
+      <text x="480" y="24" text-anchor="middle">ORQUESTACIÓN SIMPLIFICADA · CAT.STEP()</text>
+    </g>
+    <g fill="#f2f2ef" stroke="#a4a8a4" stroke-width="1.2">
+      <rect x="286" y="43" width="388" height="45" rx="3"/>
+      <rect x="286" y="116" width="388" height="45" rx="3"/>
+      <rect x="286" y="189" width="388" height="45" rx="3"/>
+      <rect x="286" y="262" width="388" height="45" rx="3"/>
+      <rect x="286" y="335" width="388" height="45" rx="3"/>
+      <rect x="286" y="408" width="388" height="45" rx="3"/>
+      <rect x="52" y="480" width="340" height="42" rx="3"/>
+      <rect x="568" y="480" width="340" height="42" rx="3"/>
+    </g>
+    <g font-size="17" text-anchor="middle">
+      <text x="480" y="72">Entrada de usuario o escenario</text>
+      <text x="480" y="145">Brain · intención y comportamiento</text>
+      <text x="480" y="218">Despegue y límites de borde / pared</text>
+      <text x="480" y="291">Body · movimiento, colisiones y eventos</text>
+      <text x="480" y="364">Patas · marcha en suelo o pose aérea</text>
+      <text x="480" y="437">Pose · alturas y movimiento secundario</text>
+      <text x="222" y="507">Esqueleto / malla para visualización</text>
+      <text x="738" y="507">Telemetría y métricas del escenario</text>
+    </g>
+    <g fill="none" stroke="#626863" stroke-width="1.5">
+      <path d="M480 88v24m0 49v24m0 49v24m0 49v24m0 49v24"/>
+      <path d="M480 453v13H222v10m258-10h258v10"/>
+    </g>
+    <g fill="#626863">
+      <path d="M475 107l5 7 5-7zm0 73l5 7 5-7zm0 73l5 7 5-7zm0 73l5 7 5-7zm0 73l5 7 5-7zM217 472l5 7 5-7zm516 0l5 7 5-7z"/>
+    </g>
+  </g>
+</svg>
