@@ -61,7 +61,7 @@ footer { padding-block: 1.25rem 1.75rem; border-top: 1px solid var(--rule); }
 .footer-title { color: var(--ink); font-size: 1.05rem; margin-bottom: .2rem; }
 
 .report { border-top: 1px solid var(--rule); padding-block: clamp(2.8rem, 6vw, 5.4rem); }
-.report-head { margin-bottom: clamp(1.7rem, 4vw, 3.1rem); }
+.report-head { grid-area: heading; }
 .report-kicker {
   color: var(--quiet);
   font-size: .74rem;
@@ -70,14 +70,16 @@ footer { padding-block: 1.25rem 1.75rem; border-top: 1px solid var(--rule); }
   text-transform: uppercase;
   margin-bottom: .75rem;
 }
-.report h2 { font-size: clamp(2.7rem, 6vw, 4.9rem); }
 .report-subtitle { color: var(--quiet); margin-top: .7rem; font-size: clamp(1.08rem, 2.2vw, 1.55rem); }
 .report-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(13rem, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "heading preview" "copy preview";
   align-items: start;
-  gap: clamp(1.7rem, 7vw, 6rem);
+  gap: clamp(1.4rem, 3vw, 2.5rem) clamp(1.7rem, 7vw, 6rem);
 }
+.report-copy { grid-area: copy; }
 .report-copy h3 { margin: 0 0 .75rem; font-weight: 400; font-size: 1.6rem; }
 .report-copy p + p { margin-top: 1rem; }
 .report-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.45rem; }
@@ -96,7 +98,7 @@ footer { padding-block: 1.25rem 1.75rem; border-top: 1px solid var(--rule); }
 }
 .report-actions a[download] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .report-actions :is(a, button):hover { text-decoration: underline; }
-.report-preview { width: min(100%, 22rem); margin: 0 auto; text-align: center; }
+.report-preview { grid-area: preview; width: min(100%, 22rem); margin: 0 auto; text-align: center; }
 .report-preview img {
   display: block;
   width: 100%;
@@ -174,6 +176,7 @@ kbd { font: inherit; }
 
 @media (max-width: 720px) {
   .cover, .editorial, .report-layout { grid-template-columns: 1fr; }
+  .report-layout { grid-template-rows: auto; grid-template-areas: "heading" "copy" "preview"; }
   h1 { font-size: clamp(2.75rem, 9.5vw, 4.5rem); }
   .cover { gap: 1.9rem; }
   .cover img { width: min(100%, 28rem); }
