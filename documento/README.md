@@ -1,8 +1,8 @@
-# Memoria técnica · borrador
+# Memoria técnica
 
-`main.typ` es el punto de entrada editable de la memoria técnica. La redacción
-describe el código y una ejecución anterior, pero aún requiere revisión académica,
-fuentes externas contrastadas y una ejecución identificada para su publicación.
+`main.typ` es el punto de entrada editable. `memoria.pdf` es la versión de
+lectura y `referencias.bib` reúne las fuentes citadas. Los resultados se
+acompañan de los datos y las condiciones de ejecución en `datos/`.
 
 ## Compilar
 
@@ -42,10 +42,10 @@ y el PDF a la vista previa local.
   Las etiquetas de tiempo y estado proceden de la simulación. Es una
   visualización del esqueleto, no una captura de la malla del visor.
 
-## Por completar
+- `figuras/borde-salto.png`: secuencia del escenario de borde y salto, con la
+  misma convención de vistas y colores. Se regenera desde la raíz:
 
-1. Completar la revisión detallada del texto y añadir figuras de planificación
-   de pasos y saltos basadas en datos reales.
-2. Registrar revisión, entorno, semilla, condiciones y criterios de la siguiente
-   ejecución; incorporar resultados solo después de comprobarlos.
-3. Seleccionar referencias académicas reales y acordar institución y fecha.
+  ```sh
+  .venv/bin/python -m tools.render_snapshots scenarios/z5_borde.yaml \
+    --times 4 5.4 5.8 --out documento/figuras/borde-salto.png
+  ```

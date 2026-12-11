@@ -32,14 +32,10 @@
 #v(1fr)
 #line(length: 100%, stroke: .5pt + rgb("#bcbeb9"))
 #v(4mm)
-#text(size: 10pt, fill: rgb("#555858"))[Memoria técnica · versión de trabajo]
+#text(size: 10pt, fill: rgb("#555858"))[Memoria técnica · 2026]
 #pagebreak()
 
 #set page(fill: white, numbering: "1")
-#align(center)[#text(size: 13pt)[Memoria técnica — versión preliminar]]
-#v(5mm)
-Esta memoria describe la implementación disponible en el repositorio y sus experimentos de escritorio. Las explicaciones se basan en el código; los resultados identifican la ejecución de la que proceden. Esta versión de trabajo no constituye una validación biomecánica ni acredita autoría de las referencias externas.
-
 #outline(title: [Contenido], depth: 2)
 #pagebreak()
 
@@ -47,7 +43,7 @@ Esta memoria describe la implementación disponible en el repositorio y sus expe
 
 Este trabajo presenta un laboratorio de locomoción procedural felina orientado a estudiar cómo un gato virtual adapta su movimiento a un entorno con obstáculos. La implementación combina un controlador cinemático, una máquina de comportamiento, planificación de pisadas, cinemática inversa y saltos balísticos. La simulación avanza, por defecto, a 120 pasos por segundo; un conjunto de escenarios reproducibles describe entradas, eventos y expectativas para observar su comportamiento en superficies planas, pendientes, escalones, bordes y plataformas.
 
-En una ejecución anterior de la batería de escritorio se aprobaron los 20 escenarios y las nueve pruebas entonces incluidas en `tests/test_core.py`. Estos resultados corresponden a esa ejecución y a sus criterios concretos; no demuestran ausencia de errores en entornos arbitrarios ni equivalencia biomecánica con un gato real. Se describe la arquitectura, sus decisiones de implementación, el procedimiento de evaluación y sus limitaciones para facilitar la reproducción y la evolución del experimento.
+En la evaluación de referencia se aprobaron las diez pruebas automatizadas y los veinte escenarios. El caso de borde muestra por qué estos resultados deben leerse junto a sus criterios: el controlador completa el salto solicitado, aunque la telemetría detecta intersecciones en articulaciones muestreadas. El informe describe la arquitectura, la implementación y el protocolo para que los resultados puedan reproducirse e interpretarse sin confundirlos con una validación biomecánica.
 
 *Palabras clave:* locomoción procedural, animación de personajes, planificación de pisadas, cinemática inversa, simulación reproducible.
 
@@ -61,7 +57,7 @@ El objetivo general es diseñar un prototipo capaz de generar movimiento felino 
 
 La *locomoción procedural* produce estados o poses a partir de reglas y datos disponibles durante la ejecución. Aquí el controlador recibe una intención de movimiento y consulta el terreno; las posiciones de las patas se convierten después en una pose del esqueleto. Una pata alterna entre apoyo y desplazamiento, mientras un salto puede llevar las cuatro patas al estado aéreo.
 
-La *cinemática directa* propaga transformaciones a lo largo de la jerarquía de huesos. La *cinemática inversa* busca una configuración articular que permita alcanzar un objetivo. La implementación usa un solucionador analítico de dos segmentos y un polo para elegir la dirección de flexión; el alcance es limitado por la geometría y por márgenes configurables.
+La *cinemática directa* propaga transformaciones a lo largo de la jerarquía de huesos. La *cinemática inversa* busca una configuración articular que permita alcanzar un objetivo. La implementación usa un solucionador analítico de dos segmentos y un polo para elegir la dirección de flexión; el alcance está limitado por la geometría y por márgenes configurables. Intuitivamente, si el hombro y la pata son dos extremos fijos, los segmentos forman un triángulo: el polo elige en qué dirección se dobla la articulación intermedia.
 
 Las magnitudes del controlador se expresan en metros, segundos y radianes, salvo indicación contraria. El eje vertical es $y$ y el plano horizontal es $x z$. El parámetro $g$ se fija en $9.81$ m/s². El paso fijo por defecto es $Delta t = 1 / 120$ s. El rig se carga desde el GLB incluido y su escala se calibra con `UNIT = 0.052`; los parámetros anatómicos se derivan de sus huesos de reposo.
 
@@ -116,7 +112,7 @@ El controlador consulta el suelo bajo pelvis, tórax y centro. Si no encuentra a
 
 `GaitEngine` mantiene una fase compartida, desfases por pata y estados de apoyo (`stance`), vuelo de paso (`swing`) o aire (`air`). La selección continua de caminar, trotar y galopar usa pesos derivados de $"Fr" = v^2 / (g h)$, donde $v$ es la velocidad del cuerpo y $h$ la altura de referencia de la pelvis. Los pesos interpolan desfases, proporción de apoyo y altura de la pisada; también se ajusta la frecuencia para mantener la excursión dentro del alcance.
 
-El planificador predice una ubicación ideal usando la posición y velocidad del ancla, el tiempo restante y un adelanto inspirado en Raibert. Limita el objetivo al disco horizontal alcanzable y consulta el terreno. Para validar un apoyo emplea cinco muestras: una central y cuatro alrededor de la huella. Exige una pendiente aceptable, altura admisible y al menos tres muestras periféricas coherentes. Si el punto ideal falla, busca candidatos en anillos; si ninguno sirve, marca falta de apoyo.
+El planificador predice una ubicación ideal usando la posición y velocidad del ancla, el tiempo restante y un adelanto inspirado en Raibert #cite(<raibert>). Limita el objetivo al disco horizontal alcanzable y consulta el terreno. Para validar un apoyo emplea cinco muestras: una central y cuatro alrededor de la huella. Exige una pendiente aceptable, altura admisible y al menos tres muestras periféricas coherentes. Si el punto ideal falla, busca candidatos en anillos; si ninguno sirve, marca falta de apoyo. Esta adaptación es una heurística cinemática: no reproduce el controlador dinámico del trabajo citado.
 
 ```text
 planificar_pisada(pata, tiempo_restante):
@@ -142,13 +138,22 @@ Para detectar un borde se muestrea el terreno por delante de las dos patas delan
 
 Al planificar un salto, el sistema construye un perfil de terreno en la dirección de avance, identifica el primer cambio y busca ventanas de aterrizaje suficientemente planas. Descarta candidatos fuera de los límites configurados y prueba puntos de despegue con y sin retroceso. Para cada candidato estima una trayectoria balística, limita la velocidad inicial y comprueba muestras de colisión del cuerpo a lo largo del arco. Entre las soluciones viables favorece menor cambio de altura, menor elevación adicional y distancia moderada.
 
-La posición ideal del plan es $p(t) = p_0 + v_0 t + (0, -g t^2 / 2, 0)$. El cuerpo real se actualiza de forma discreta y también resuelve colisiones, por lo que esta ecuación describe el plan y no garantiza una trayectoria observada idéntica en todo momento. El despegue asigna la velocidad inicial en un tick; la extensión de las patas traseras no aporta fuerzas físicas al cuerpo.
+La posición ideal del plan es $p(t) = p_0 + v_0 t + (0, -g t^2 / 2, 0)$. Se obtiene la velocidad vertical a partir del ápice elegido y la horizontal dividiendo la distancia entre el tiempo de vuelo. Si el arco no supera la comprobación de colisión, el planificador aumenta la altura y vuelve a probar, hasta agotar sus intentos o superar el límite de velocidad. El cuerpo real se actualiza de forma discreta y también resuelve colisiones, por lo que la trayectoria observada puede diferir del plan. El despegue asigna la velocidad inicial en un tick; la extensión de las patas traseras no aporta fuerzas físicas al cuerpo.
+
+#figure(
+  image("figuras/borde-salto.png", width: 100%),
+  caption: [Secuencia generada por el laboratorio para `z5_borde`, a 4,0, 5,4 y 5,8 s. Cada columna representa un instante; las filas proyectan el mismo estado en vista lateral y superior. Los estados se leen directamente de la simulación.],
+)
 
 == Pose, rig y visualización
 
 `PoseSolver` mantiene anclas de pelvis y tórax. En suelo, la pelvis sigue al tórax con una flexión lateral limitada; la altura se ajusta según las patas y sus alcances. En el aire, el cuerpo se orienta aproximadamente según la tangente de la velocidad. La columna, la cabeza y la cola añaden movimientos secundarios; la cabeza puede anticipar la dirección o mirar el aterrizaje.
 
-El cargador obtiene la jerarquía del GLB y ordena sus articulaciones. La cinemática directa calcula transformaciones globales y el solucionador de pose orienta las cadenas hacia los objetivos de las patas. Para el visor, `SkinnedMesh` aplica deformación lineal ponderada por hueso. La malla es una representación visual del estado, no el cuerpo de colisión.
+El cargador obtiene la jerarquía del GLB y ordena sus 178 articulaciones de modo que cada padre preceda a sus descendientes. GLB es el contenedor binario de glTF #cite(<gltf>). La cinemática directa calcula transformaciones globales y el solucionador de pose orienta las cadenas hacia los objetivos de las patas. Para el visor, `SkinnedMesh` transforma cada vértice según sus huesos asociados y combina los resultados con los pesos del rig. La malla es una representación visual del estado, no el cuerpo de colisión.
+
+== Demostración web
+
+La demo de escritorio en navegador reutiliza el controlador Python mediante Pyodide y presenta la escena con Three.js. `lab/web_demo.py` actúa como puente entre el motor de simulación y el visor web; no reemplaza el algoritmo de pisadas por animaciones grabadas. La estación está acotada al escenario de borde. La reproducción en vídeo para móviles no es una simulación interactiva. La prueba automatizada del adaptador contrasta la estación con la referencia nativa; no mide el rendimiento ni la compatibilidad de navegadores.
 
 = Metodología experimental
 
@@ -165,23 +170,34 @@ make scenarios
 make scenarios SCENARIO='z5_borde*'
 ```
 
-La ejecución de escenarios escribe `out/metrics.csv`, incluso cuando se filtra la batería. Para una comparación futura se debe conservar una copia de las métricas, la revisión exacta del código, las dependencias, la semilla, el rig y las condiciones de ejecución. El repositorio contiene cambios de trabajo no confirmados durante esta redacción, por lo que una identificación solo por commit no sería suficiente para describir el estado completo.
+La ejecución de escenarios escribe `out/metrics.csv`, incluso cuando se filtra la batería. Se conserva una copia de la ejecución completa en `documento/datos/metricas.csv`, junto con su entorno y la identificación del rig.
 
 = Resultados y discusión
 
-Una ejecución previa de `make check`, comunicada durante el desarrollo de este documento, informó nueve pruebas aprobadas en la suite de entonces y 20 de 20 escenarios aprobados. Los resultados corresponden a sus expectativas implementadas y al estado del código de aquella ejecución; no se presentan como una medición nueva del estado actual. Los escenarios abarcan marcha, carrera, reposo, paredes, túnel, rampas, escalones, viga, bordes, obstáculos y saltos.
+El 10 de diciembre de 2026 se ejecutó `make check` sobre la revisión `8f3961d`. Se aprobaron *10 de 10 pruebas automatizadas* y *20 de 20 escenarios*. Las pruebas abarcan el rig, operaciones geométricas, el paso fijo ante distintas frecuencias de cuadro, cinco escenarios críticos y la comparación del adaptador web contra la referencia nativa. La batería completa incluye marcha, carrera, reposo, paredes, túnel, rampas, escalones, viga, bordes, obstáculos y saltos. El entorno y el CSV se archivaron en `documento/datos/`.
 
-Durante la redacción se ejecutó nuevamente `.venv/bin/python -m pytest -q` sobre el árbol de trabajo disponible: se aprobaron diez pruebas. Esta ejecución no repitió la batería completa de 20 escenarios y no debe confundirse con ella.
+#figure(
+  table(
+    columns: (1.1fr, 1.5fr, 1.5fr),
+    inset: 7pt,
+    table.header([Escenario], [Comprobación seleccionada], [Resultado]),
+    [`z0_sentarse`], [Estado a los 3,5 s], [`sit`],
+    [`z5_borde`], [Inspección a los 4 s; al menos un salto completado], [`edge_inspect`; un salto registrado],
+    [`z5_borde_correr`], [Altura final de al menos 1,45 m], [1,50 m],
+    [`z6_techos`], [Al menos tres saltos y avance final de al menos 6,3 m en $z$], [Tres saltos; $z = 7.55$ m],
+  ),
+  caption: [Ejemplos de expectativas y resultados. No se enumeran todas las comprobaciones de cada caso.],
+)
 
 El archivo de métricas de esa ejecución también ilustra por qué es necesario leer los indicadores por separado: `z5_borde` registra aproximadamente 67,5 mm en la métrica muestreada de articulaciones dentro de la geometría, a pesar de aprobar sus expectativas. Esa magnitud no debe confundirse con la penetración máxima de las esferas del cuerpo ni se usa como criterio general de aprobación. Por ello, «20/20» significa cumplimiento de comprobaciones específicas, no ausencia universal de intersecciones visuales.
 
-El repositorio dispone de una comparación A/B con una réplica del comportamiento anterior. Sus resultados dependen de los escenarios y la implementación de la réplica; no se incluyen cifras comparativas aquí porque no se han reproducido y auditado para esta versión del documento.
+El repositorio también dispone de una comparación con una réplica del comportamiento anterior. La evaluación anterior a esta comparación no necesita esa réplica: su referencia son las expectativas de cada YAML. Por ello este informe no interpreta la aprobación de la batería como una mejora cuantitativa frente a otro controlador.
 
 = Limitaciones y trabajo futuro
 
 El sistema usa geometría de cajas y aproximaciones cinemáticas; no modela la dinámica completa de músculos ni contactos. El salto aplica un impulso instantáneo, el render muestra el último estado sin interpolación y la anatomía depende del rig concreto. El muestreo discreto de trayectoria, apoyos y telemetría puede omitir situaciones entre muestras. Además, no hay calibración biomecánica frente a datos de gatos reales ni una evaluación formal de generalización.
 
-Las siguientes líneas de trabajo son ampliar la variedad de terrenos, estudiar mejor penetraciones articulares y métricas visuales, documentar las condiciones de cada ejecución, contrastar el movimiento con referencias externas y evaluar la reutilización del controlador en otros entornos de ejecución. La equivalencia de una eventual versión web debe verificarse mediante pruebas y trazas, no asumirse por compartir una apariencia visual.
+Las extensiones con mayor impacto son ampliar la variedad de terrenos, medir las penetraciones articulares y contrastar el movimiento con referencias biomecánicas. En el navegador, la prioridad es medir rendimiento y latencia en equipos representativos, además de ampliar las pruebas de paridad con el laboratorio de escritorio.
 
 = Conclusiones
 
@@ -194,4 +210,4 @@ El laboratorio integra en un mismo sistema comportamiento, movimiento cinemátic
 - Procedencia del rig y advertencia sobre permisos: `assets/README.md`.
 - Procedencia y regeneración de las figuras: `documento/README.md`.
 
-Esta versión documenta el código y no pretende ser una revisión bibliográfica. Las referencias académicas para las técnicas mencionadas deben seleccionarse y contrastarse antes de presentar el texto como informe académico definitivo.
+#bibliography("referencias.bib", title: [Referencias], style: "ieee")
