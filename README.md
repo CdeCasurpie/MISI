@@ -6,6 +6,13 @@ Usa el **esqueleto real** de MISI (rig Rigify, 178 huesos), incluido en `assets/
 y muestra la malla deformada con skinning. No necesita el proyecto original para ejecutarse.
 Antes de publicar el modelo, consulta [su procedencia y permisos](assets/README.md).
 
+## Licencia
+
+El código original del laboratorio y del sitio se distribuye bajo la
+[licencia MIT](LICENSE). Esta licencia no abarca la memoria técnica, sus
+figuras, el rig `assets/black.glb`, las imágenes y grabaciones derivadas del
+rig, ni las dependencias o los materiales de terceros.
+
 Implementa el diseño de `cat_proj_test03/PLAN_LOCOMOCION.md`: cuerpo cinemático con colisión,
 marcha por fases, pisadas planificadas, torso de dos masas, IK analítica, instinto de borde,
 saltos balísticos, sentarse y vida secundaria (cabeza que anticipa y cola con inercia).
