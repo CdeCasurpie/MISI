@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 import os
-import yaml
 import numpy as np
 
 from lab.core import mathx as mx
@@ -48,6 +47,8 @@ class FixedStepper:
 
 # --------------------------------------------------------------------- escenarios
 def load_scenario(path):
+    import yaml
+
     with open(path) as f:
         return yaml.safe_load(f)
 
@@ -65,6 +66,24 @@ def input_at(scn, t):
                 move = np.array(seg.get("move", [0, 0]), float)
             mode = seg.get("mode", "walk")
     return move, mode
+
+
+class ScenarioInput:
+    """Translate the YAML timeline into one input per simulation tick."""
+
+    def __init__(self, scenario):
+        self.scenario = scenario
+        self.events = sorted(scenario.get("events", []), key=lambda e: e["t"])
+        self.index = 0
+
+    def at(self, t):
+        move, mode = input_at(self.scenario, t)
+        jump = sit = False
+        while self.index < len(self.events) and self.events[self.index]["t"] <= t:
+            jump |= bool(self.events[self.index].get("jump"))
+            sit |= bool(self.events[self.index].get("sit"))
+            self.index += 1
+        return CatInput(move=move, mode=mode, jump=jump, sit=sit)
 
 
 class Telemetry:
@@ -142,20 +161,13 @@ def run_scenario(scn, cat=None, spawns=None, record=True, frame_dt=None, skeleto
     cat.spawn(pos, yaw)
     tel = Telemetry(cat)
     T = scn["duration"]
-    events = sorted(scn.get("events", []), key=lambda e: e["t"])
-    ei = 0
+    timeline = ScenarioInput(scn)
     dt = cat.p.dt
     n = int(round(T / dt))
     trace = []
     for k in range(n):
         t = k * dt
-        move, mode = input_at(scn, t)
-        jump = sit = False
-        while ei < len(events) and events[ei]["t"] <= t:
-            jump |= bool(events[ei].get("jump"))
-            sit |= bool(events[ei].get("sit"))
-            ei += 1
-        cat.step(CatInput(move=move, mode=mode, jump=jump, sit=sit))
+        cat.step(timeline.at(t))
         if record:
             tel.sample(t, skeleton_every=skeleton_every, k=k)
         trace.append(cat.body.pos.copy())

@@ -1,13 +1,13 @@
-"""Carga el rig del gato desde el .glb original (solo lectura, no lo copia).
+"""Carga el rig del gato incluido en el repositorio (solo lectura).
 
 Escala: 1 unidad del glb = UNIT metros (calibrada: altura de hombro ≈ 0.25 m).
 """
 from __future__ import annotations
 
 import json
-import os
 import struct
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -15,8 +15,7 @@ from lab.core.mathx import quat_to_mat
 from lab.core.skeleton import SkeletonDesc
 
 UNIT = 0.052
-DEFAULT_GLB = os.path.expanduser(
-    "~/Escritorio/UTEC/PFC1_Lima/cat_proj_test03/source_godot/assets/black.glb")
+DEFAULT_GLB = str(Path(__file__).resolve().parents[2] / "assets" / "black.glb")
 
 _COMP = {5126: ("f", 4), 5123: ("H", 2), 5121: ("B", 1), 5125: ("I", 4)}
 _NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}

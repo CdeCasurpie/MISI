@@ -1,0 +1,49 @@
+name: Publish project site
+
+on:
+  workflow_dispatch:
+    inputs:
+      include_live_demo:
+        description: "Include the live mesh and recording (only if cleared for redistribution)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Stage site
+        env:
+          INCLUDE_DEMO: ${{ inputs.include_live_demo }}
+        run: |
+          if [ "$INCLUDE_DEMO" = "true" ]; then
+            python -m pip install numpy pyyaml
+            python -m tools.build_web --demo
+          else
+            python -m tools.build_web
+            rm -f out/web/media/edge-demo.mp4 out/web/media/edge-demo.jpg
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out/web
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

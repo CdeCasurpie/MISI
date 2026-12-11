@@ -35,6 +35,30 @@ SKIP_PREFIX = ("face", "nose", "lip", "jaw", "chin", "brow", "lid", "forehead", 
                "r_pinky", "r_index", "r_middle", "r_ring", "Breast", "belly", "pelvis.C")
 
 LEG_COL = {"HL": (220, 60, 60, 255), "HR": (240, 140, 170, 255), "FL": (60, 170, 70, 255), "FR": (180, 190, 40, 255)}
+WORLD_BACKGROUND = (194, 196, 194, 255)
+WORLD_GRID = b"""
+#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+out vec4 finalColor;
+uniform vec4 colDiffuse;
+
+float gridLine(vec2 p) {
+    vec2 width = max(fwidth(p), vec2(0.0001));
+    vec2 line = abs(fract(p + 0.5) - 0.5) / width;
+    float fade = 1.0 - smoothstep(0.16, 0.55, max(width.x, width.y));
+    return (1.0 - smoothstep(0.0, 1.0, min(line.x, line.y))) * fade;
+}
+
+void main() {
+    float grid = 1.0 - 0.18 * gridLine(fragTexCoord * 10.0)
+                     - 0.15 * gridLine(fragTexCoord * 2.0);
+    float depth = 0.105 / gl_FragCoord.w;
+    vec3 sky = vec3(194.0, 196.0, 194.0) / 255.0;
+    vec3 surface = fragColor.rgb * colDiffuse.rgb * grid;
+    finalColor = vec4(mix(sky, surface, exp(-depth * depth)), fragColor.a);
+}
+"""
 
 
 def V(p):
@@ -89,19 +113,23 @@ class WorldMesh:
         faces = [(0, 1, 3, 2, (-1, 0, 0)), (4, 6, 7, 5, (1, 0, 0)), (0, 4, 5, 1, (0, -1, 0)),
                  (2, 3, 7, 6, (0, 1, 0)), (0, 2, 6, 4, (0, 0, -1)), (1, 5, 7, 3, (0, 0, 1))]
         light = mx.normalize(np.array([0.4, 1.0, 0.3]))
-        V_, C_ = [], []
-        for c, h, R, col in zip(world.C, world.H, world.R, world.colors):
-            w = (corners * h) @ R.T + c
+        V_, C_, UV_ = [], [], []
+        for c, h, R in zip(world.C, world.H, world.R):
+            local = corners * h
+            w = local @ R.T + c
             for a, b, cc, d, n in faces:
                 nn = R @ np.array(n, float)
-                sh = 0.45 + 0.55 * max(0.0, float(nn @ light))
-                rgb = tuple(int(min(255, v * sh)) for v in col)
+                sh = 0.66 + 0.34 * max(0.0, float(nn @ light))
+                rgb = tuple(int(v * sh) for v in (190, 192, 187))
+                uv = local[:, np.flatnonzero(np.array(n) == 0)]
                 for tri in ((a, b, cc), (a, cc, d)):
                     for k in tri:
                         V_.append(w[k])
                         C_.append(rgb + (255,))
+                        UV_.append(uv[k])
         v = np.array(V_, np.float32)
         col = np.array(C_, np.uint8)
+        uv = np.array(UV_, np.float32)
         # orientar triángulos hacia afuera (raylib descarta caras traseras)
         tri = v.reshape(-1, 3, 3)
         nrm = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
@@ -111,12 +139,16 @@ class WorldMesh:
         self.mesh.triangleCount = len(v) // 3
         self._v = ffi.new("float[]", v.size)
         self._c = ffi.new("unsigned char[]", col.size)
+        self._uv = ffi.new("float[]", uv.size)
         ffi.memmove(self._v, v.tobytes(), v.nbytes)
         ffi.memmove(self._c, col.tobytes(), col.nbytes)
+        ffi.memmove(self._uv, uv.tobytes(), uv.nbytes)
         self.mesh.vertices = self._v
         self.mesh.colors = self._c
+        self.mesh.texcoords = self._uv
         RL.UploadMesh(self.mesh, False)
         self.mat = RL.LoadMaterialDefault()
+        self.mat.shader = RL.LoadShaderFromMemory(ffi.NULL, WORLD_GRID)
         self.ident = ffi.new("Matrix *", [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
 
     def draw(self):
@@ -379,7 +411,7 @@ class Viewer:
                 self.mesh.update(Gt, GR)
             self.update_camera(dt)
             rl.begin_drawing()
-            rl.clear_background(rl.Color(28, 30, 36, 255))
+            rl.clear_background(rl.Color(*WORLD_BACKGROUND))
             rl.begin_mode_3d(self.camera)
             self.draw_world()
             if self.show["mesh"]:

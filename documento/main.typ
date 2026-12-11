@@ -1,4 +1,4 @@
-#set document(title: "MISI Locomotion Lab — memoria técnica", author: ("César Perales Rosales", "Melisa Rivera Alagon"))
+#set document(title: "MISI Locomotion Lab — memoria técnica", author: ("César Aarón Perales Rosales", "Melisa Karen Rivera Alagon"))
 #set page(paper: "a4", margin: (x: 25mm, y: 24mm), numbering: "1")
 #set text(font: "Liberation Serif", size: 11pt, lang: "es", fill: rgb("#292b2b"))
 #set par(justify: true, leading: 0.68em)
@@ -27,8 +27,8 @@
 #text(size: 14pt, fill: rgb("#555858"))[Locomoción procedural felina]
 #v(17mm)
 #text(size: 10pt, fill: rgb("#555858"))[Autores] \
-#text(size: 13pt)[César Perales Rosales] \
-#text(size: 13pt)[Melisa Rivera Alagon]
+#text(size: 13pt)[César Aarón Perales Rosales] \
+#text(size: 13pt)[Melisa Karen Rivera Alagon]
 #v(1fr)
 #line(length: 100%, stroke: .5pt + rgb("#bcbeb9"))
 #v(4mm)

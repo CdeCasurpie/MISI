@@ -15,6 +15,10 @@ typst compile documento/main.typ documento/memoria.pdf
 El PDF, el original editable y las figuras permanecen en `documento/` y pueden
 versionarse juntos. No se necesitan paquetes Typst externos.
 
+Para actualizar también `portada.jpg`, la vista previa de la web, usa
+`make web-document` (requiere `pdftoppm`). `make web-build` copia la portada
+y el PDF a la vista previa local.
+
 ## Figuras
 
 - `figuras/gato-perfil.svg`: silueta copiada de `site/media/cat-profile.svg`,

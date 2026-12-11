@@ -2,8 +2,9 @@
 
 Laboratorio en Python para diseñar y validar la locomoción procedural del gato de MISI
 (`cat_proj_test03`) antes de portarla a Godot o Unreal. Todas las animaciones se generan por código.
-Usa el **esqueleto real** de `source_godot/assets/black.glb` (rig Rigify, 178 huesos), que se lee en su
-ubicación original sin copiarlo, y muestra la malla deformada con skinning.
+Usa el **esqueleto real** de MISI (rig Rigify, 178 huesos), incluido en `assets/black.glb`,
+y muestra la malla deformada con skinning. No necesita el proyecto original para ejecutarse.
+Antes de publicar el modelo, consulta [su procedencia y permisos](assets/README.md).
 
 Implementa el diseño de `cat_proj_test03/PLAN_LOCOMOCION.md`: cuerpo cinemático con colisión,
 marcha por fases, pisadas planificadas, torso de dos masas, IK analítica, instinto de borde,
@@ -11,15 +12,20 @@ saltos balísticos, sentarse y vida secundaria (cabeza que anticipa y cola con i
 
 ## Uso
 
+Desde la raíz del repositorio, con Python 3 y Make:
+
 ```bash
-cd ~/Escritorio/UTEC/PFC1_Lima/cat_locomotion_lab
-.venv/bin/python -m lab.viewer                  # visor interactivo
-.venv/bin/python -m tools.run_scenarios         # 20 escenarios con expectativas → out/metrics.csv
-.venv/bin/python -m tools.ab_compare            # A/B contra la réplica de main.gd → out/ab_report.md
-.venv/bin/python -m pytest                      # tests
-.venv/bin/python -m tools.render_snapshots scenarios/z5_borde.yaml --times 4 5.4 5.8   # instantáneas PNG
-.venv/bin/python -m lab.viewer --auto scenarios/z6_techos.yaml --shots 3 3.3 --outdir out   # capturas del visor
+make setup                        # crea .venv e instala dependencias
+make viewer                       # visor interactivo (requiere pantalla)
+make test                         # pytest
+make check                        # pytest + batería completa → out/metrics.csv
+make scenarios SCENARIO='z5_borde*' # solo los escenarios de borde
+make snapshot                     # instantáneas sin abrir el visor → out/snap.png
+make ab                           # A/B contra la réplica de main.gd → out/ab_report.md
 ```
+
+La ejecución parcial de escenarios también sobrescribe `out/metrics.csv`. Ejecuta
+`make` para ver los comandos disponibles.
 
 **Controles del visor:**
 
@@ -43,6 +49,51 @@ cd ~/Escritorio/UTEC/PFC1_Lima/cat_locomotion_lab
 | `P` | pausa |
 | `.` | avanzar un paso |
 | `[` `]` | velocidad de la simulación |
+
+## Sitio web del proyecto
+
+Ejecuta `make setup` una vez y luego `make web`; abre <http://127.0.0.1:8000/>.
+Si el puerto está ocupado, usa `make web WEB_PORT=8011`. `make web-build` prepara
+el sitio y los datos de la estación en `out/web/` sin iniciar el servidor. No
+hace falta Node. En escritorio, la demo empieza a descargar Three.js,
+Pyodide y NumPy desde jsDelivr al abrir la página (requiere WebGL 2). No
+avanza la simulación hasta que la vista entra en pantalla. En móviles se
+muestra un video con controles, sin cargar el motor de la demo.
+
+Para grabar tu propia partida desde el visor de escritorio:
+
+```bash
+make web-video   # F8: grabar / guardar; Esc: cerrar y guardar
+make web-build   # actualiza la vista previa si el servidor ya está abierto
+```
+
+Puedes controlar al gato y la cámara antes y durante la grabación. El comando
+requiere una sesión gráfica y FFmpeg con `libx264`. La última toma guardada
+reemplaza `site/media/edge-demo.mp4` (960 × 540, 30 FPS) y su portada JPEG.
+Usa `make web-video VIDEO=out/toma.mp4` para grabar sin reemplazar el clip
+móvil. Si prefieres restaurar la toma guiada de nueve segundos, usa
+`make web-video-auto`.
+
+Para desplegar, selecciona **Settings → Pages → Source: GitHub Actions** y luego
+ejecuta **Publish project site** desde la pestaña **Actions**, en la rama
+predeterminada. El workflow sube `out/web/`, no el repositorio, y muestra la URL
+en el entorno `github-pages`. Activa `include_live_demo` solo si tienes permiso
+para publicar la malla derivada y la grabación. El sitio incluye una silueta SVG del rig aun
+sin la demo; antes de publicar el sitio o el repositorio revisa los
+[permisos del modelo y sus derivados](assets/README.md).
+
+La demo ejecuta `lab/core/` en un worker, con el escenario `z5_borde` y la sala de
+escritorio. **Ejecutar escenario** aplica las entradas a 120 ticks por segundo
+simulado y compara la posición y el estado con la referencia de escritorio cada
+100 ms y al final (tolerancia de posición: 2 mm). Si el equipo no mantiene el
+ritmo, la simulación se ralentiza; no cambia el paso fijo. La variante publicada
+con demo incluye la malla indexada y el rig de reposo exportados, pero no el GLB.
+
+La sección **Documento** usa [`documento/memoria.pdf`](documento/memoria.pdf)
+y su portada. Después de editar `documento/main.typ`, usa `make web-document`
+(Typst y `pdftoppm`) para regenerar ambos archivos y `make web-build` para
+actualizar la vista local. Usa rutas relativas para que el sitio funcione bajo
+el subdirectorio de GitHub Pages.
 
 ## Estructura
 

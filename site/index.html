@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#e9e9e6">
+  <meta name="description" content="Laboratorio experimental de locomoción procedural felina del proyecto MISI, UTEC.">
+  <title>MISI Locomotion Lab · UTEC</title>
+  <link rel="icon" href="media/cat-profile.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="document.js"></script>
+  <script type="module" src="demo/index.js"></script>
+</head>
+<body id="inicio">
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+  <header class="edition">
+    <div class="masthead">
+      <p>Proyecto MISI · UTEC</p>
+      <nav aria-label="Secciones del proyecto">
+        <a href="#resumen">Resumen</a>
+        <a href="#documento">Documento</a>
+        <a href="#demo">Demo</a>
+      </nav>
+    </div>
+    <div class="cover">
+      <div class="cover-copy">
+        <h1>MISI<br>Locomotion Lab</h1>
+        <p>Locomoción procedural felina</p>
+        <p class="cover-authors">
+          <span>Autores</span>
+          César Aarón Perales Rosales<br>
+          Melisa Karen Rivera Alagon
+        </p>
+      </div>
+      <img src="media/cat-profile.svg" width="868" height="477" alt="Silueta lateral del gato del laboratorio durante la marcha.">
+    </div>
+  </header>
+
+  <main class="edition" id="contenido">
+    <section class="editorial" id="resumen" aria-labelledby="resumen-title">
+      <h2 id="resumen-title">Resumen</h2>
+      <div class="prose">
+        <p>Este proyecto estudia cómo un gato virtual adapta su locomoción a cambios en el terreno sin recurrir a secuencias de animación pregrabadas. El controlador combina la detección de obstáculos y superficies de apoyo, la planificación de pisadas y la cinemática inversa para calcular la pose a una frecuencia fija de 120 Hz. Para evaluar su comportamiento se definieron escenarios reproducibles de marcha, carrera y salto en superficies planas, rampas, escalones y bordes. En la ejecución de referencia de escritorio se cumplieron las expectativas de los 20 escenarios y se aprobaron las nueve pruebas del controlador. Estos resultados caracterizan el comportamiento del controlador bajo las condiciones ensayadas; no constituyen una validación biomecánica.</p>
+        <p class="keywords"><strong>Palabras clave:</strong> locomoción procedural, cinemática inversa, planificación de pisadas, simulación.</p>
+      </div>
+    </section>
+    <section class="report" id="documento" aria-labelledby="documento-title">
+      <header class="report-head">
+        <p class="report-kicker">Documento · Proyecto MISI · UTEC</p>
+        <h2 id="documento-title">Memoria técnica</h2>
+        <p class="report-subtitle">Locomoción procedural felina</p>
+      </header>
+      <div class="report-layout">
+        <div class="prose report-copy">
+          <h3>Sobre la memoria</h3>
+          <p>La memoria describe el diseño del controlador, desde la detección del terreno y la planificación de pisadas hasta el salto y la pose del esqueleto. Los diagramas muestran el flujo de una actualización y las transiciones principales del gato; las figuras de la marcha permiten comparar los apoyos en distintos instantes.</p>
+          <p>El documento explica cómo reproducir los experimentos de escritorio, qué comprueban sus métricas y cuáles son sus límites. Es una versión de trabajo: presenta los resultados de los escenarios ensayados, no una validación biomecánica.</p>
+          <div class="report-actions">
+            <a href="documento/memoria.pdf" download="MISI-Locomotion-Lab-memoria-tecnica.pdf">Descargar PDF</a>
+            <button type="button" id="report-toggle" aria-expanded="false" aria-controls="report-reader" hidden>Leer aquí</button>
+            <a href="documento/memoria.pdf" id="report-open" target="_blank" rel="noopener">Abrir en otra pestaña</a>
+          </div>
+        </div>
+        <figure class="report-preview">
+          <a href="documento/memoria.pdf" target="_blank" rel="noopener">
+            <img src="documento/portada.jpg" width="637" height="900" loading="lazy"
+                 alt="Portada de la memoria técnica de MISI Locomotion Lab (abre el PDF en otra pestaña).">
+          </a>
+          <figcaption>Portada de la memoria · 9 páginas</figcaption>
+        </figure>
+      </div>
+      <div class="report-reader" id="report-reader" hidden>
+        <p>Si el lector integrado no se muestra, <a href="documento/memoria.pdf" target="_blank" rel="noopener">abre el PDF en otra pestaña</a>.</p>
+        <iframe title="Memoria técnica de MISI Locomotion Lab (PDF)"></iframe>
+      </div>
+    </section>
+    <section class="editorial demo" id="demo" aria-labelledby="demo-title">
+      <h2 id="demo-title">Demo</h2>
+      <div class="prose">
+        <p>En la estación del borde, observa cómo el gato ajusta sus pisadas antes de un desnivel de 1,5 m. Puedes controlarlo o ejecutar el mismo escenario que se usa en las pruebas de escritorio.</p>
+        <p class="demo-launch" id="demo-launch" hidden><button type="button" id="demo-start" aria-controls="demo-lab" aria-expanded="false">Iniciar demo</button></p>
+        <p class="demo-status" id="demo-status" role="status"></p>
+        <noscript><p>La demo en vivo necesita JavaScript. El resumen y el documento siguen disponibles.</p></noscript>
+      </div>
+      <div class="demo-lab" id="demo-lab" hidden>
+        <div class="demo-toolbar" role="group" aria-label="Modos y controles de simulación">
+          <button type="button" id="demo-free" aria-pressed="true">Control libre</button>
+          <button type="button" id="demo-benchmark" aria-pressed="false">Ejecutar escenario</button>
+          <button type="button" id="demo-reset">Reiniciar</button>
+          <button type="button" id="demo-pause" aria-pressed="false">Pausar</button>
+          <label><input type="checkbox" id="demo-debug"> Apoyos y trayectoria</label>
+        </div>
+        <canvas id="demo-canvas" tabindex="0" aria-label="Vista 3D del escenario del borde"
+                aria-describedby="demo-keys">Tu navegador no admite el lienzo 3D.</canvas>
+        <div class="demo-reading" id="demo-reading" aria-hidden="true"></div>
+        <div class="demo-touch" role="group" aria-label="Controles táctiles">
+          <button type="button" data-move="KeyW" aria-label="Avanzar">↑</button>
+          <button type="button" data-move="KeyA" aria-label="Izquierda">←</button>
+          <button type="button" data-move="KeyS" aria-label="Retroceder">↓</button>
+          <button type="button" data-move="KeyD" aria-label="Derecha">→</button>
+          <button type="button" data-move="Space">Saltar</button>
+        </div>
+        <p class="demo-hint" id="demo-keys"><kbd>WASD</kbd> mover · <kbd>Mayús</kbd> correr · <kbd>Espacio</kbd> saltar · <kbd>C</kbd> sentarse · arrastra para girar la cámara.</p>
+        <p class="demo-hint" id="demo-result" role="status"></p>
+      </div>
+      <figure class="demo-recording" id="demo-recording" hidden>
+        <video id="demo-video" controls playsinline preload="none"
+               aria-label="Grabación del escenario del borde">
+          Tu navegador no puede reproducir esta grabación.
+        </video>
+        <figcaption>Grabación de escritorio: el gato se detiene en el borde y salta al recibir la orden.</figcaption>
+      </figure>
+    </section>
+  </main>
+
+  <footer class="edition site-footer">
+    <div>
+      <p class="footer-title">MISI Locomotion Lab · UTEC</p>
+      <p>César Aarón Perales Rosales · Melisa Karen Rivera Alagon</p>
+    </div>
+    <nav aria-label="Enlaces del pie de página">
+      <a href="#resumen">Resumen</a>
+      <a href="#documento">Documento</a>
+      <a href="#demo">Demo</a>
+      <a href="#inicio">Volver al inicio</a>
+    </nav>
+  </footer>
+</body>
+</html>
